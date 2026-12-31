@@ -1,24 +1,22 @@
+
 import streamlit as st
 import pandas as pd
 import numpy as np
 import plotly.express as px
-import plotly.graph_objects as go
 from pathlib import Path
 import re
-import os
 
 # =========================================================
-# 1. KONFIGURASI
+# 1. CONFIGURATION
 # =========================================================
 
 st.set_page_config(
-    page_title="Fuboru | Business Analytics",
+    page_title="Fuboru | Business Performance Analytics",
     page_icon="📊",
     layout="wide",
     initial_sidebar_state="expanded"
 )
 
-# Lokasi file Excel di repository GitHub
 BASE_DIR = Path(__file__).parent
 EXCEL_FILE = BASE_DIR / "01_Data_Sales_2026_Dummy.xlsx"
 
@@ -34,7 +32,7 @@ SHEETS = [
 ]
 
 # =========================================================
-# 2. CSS
+# 2. CUSTOM STYLE
 # =========================================================
 
 st.markdown("""
@@ -52,7 +50,7 @@ html, body, [class*="css"] {
 
 .block-container {
     max-width: 1500px;
-    padding: 2rem 2.5rem 3rem 2.5rem;
+    padding: 1.8rem 2.2rem 3rem 2.2rem;
 }
 
 [data-testid="stSidebar"] {
@@ -66,8 +64,8 @@ html, body, [class*="css"] {
 [data-testid="stMetric"] {
     background: white;
     border: 1px solid #e4eaf3;
-    border-radius: 14px;
-    padding: 18px;
+    border-radius: 13px;
+    padding: 17px;
     box-shadow: 0 4px 15px rgba(25,42,75,.04);
 }
 
@@ -84,7 +82,7 @@ html, body, [class*="css"] {
 div[data-testid="stPlotlyChart"] {
     background: white;
     border: 1px solid #e4eaf3;
-    border-radius: 14px;
+    border-radius: 13px;
     padding: 10px;
 }
 
@@ -93,24 +91,11 @@ div[data-testid="stDataFrame"] {
     border-radius: 12px;
 }
 
-div.stButton > button {
-    background: #2457c5;
-    color: white;
-    border: none;
-    border-radius: 9px;
-    font-weight: 700;
-}
-
-div.stButton > button:hover {
-    background: #173f9b;
-    color: white;
-}
-
 .hero {
     background: linear-gradient(120deg, #101c36, #234b91);
     padding: 30px;
-    border-radius: 18px;
-    margin-bottom: 22px;
+    border-radius: 17px;
+    margin-bottom: 20px;
     color: white;
 }
 
@@ -126,7 +111,7 @@ div.stButton > button:hover {
     margin-top: 8px;
 }
 
-.note {
+.section-note {
     background: #eaf1ff;
     border-left: 4px solid #3769cc;
     padding: 13px 16px;
@@ -135,7 +120,7 @@ div.stButton > button:hover {
     color: #263e69;
 }
 
-.warning {
+.warning-note {
     background: #fff4e5;
     border-left: 4px solid #e69a24;
     padding: 13px 16px;
@@ -144,7 +129,7 @@ div.stButton > button:hover {
     color: #684313;
 }
 
-.good {
+.success-note {
     background: #e9f7ef;
     border-left: 4px solid #299b61;
     padding: 13px 16px;
@@ -166,20 +151,20 @@ hr {
 
 
 # =========================================================
-# 3. FUNGSI BANTUAN
+# 3. HELPER FUNCTIONS
 # =========================================================
 
-def norm(x):
-    return re.sub(r"[^a-z0-9]", "", str(x).lower())
+def norm(value):
+    return re.sub(r"[^a-z0-9]", "", str(value).lower())
 
 
 def find_col(df, candidates):
-    """Mencari nama kolom berdasarkan beberapa kemungkinan."""
     if df is None or df.empty:
         return None
 
-    cols = list(df.columns)
-    normalized = {norm(c): c for c in cols}
+    normalized = {
+        norm(c): c for c in df.columns
+    }
 
     for candidate in candidates:
         key = norm(candidate)
@@ -188,130 +173,155 @@ def find_col(df, candidates):
 
     for candidate in candidates:
         key = norm(candidate)
-        for c in cols:
-            if key in norm(c):
-                return c
+
+        for col in df.columns:
+            if key in norm(col):
+                return col
 
     return None
 
 
 def numeric(series):
-    """Mengubah nilai menjadi numerik."""
+    if pd.api.types.is_numeric_dtype(series):
+        return pd.to_numeric(series, errors="coerce")
+
     return pd.to_numeric(
-        series.astype(str).str.replace(",", "", regex=False),
+        series.astype(str)
+        .str.replace("Rp", "", regex=False)
+        .str.replace(".", "", regex=False)
+        .str.replace(",", ".", regex=False)
+        .str.replace("%", "", regex=False)
+        .str.strip(),
         errors="coerce"
     )
 
 
 def money(value):
     if pd.isna(value):
-        return "Rp0"
+        value = 0
+
     return "Rp{:,.0f}".format(value).replace(",", ".")
 
 
 def pct(value):
     if pd.isna(value):
         return "0,00%"
+
     return f"{value:.2f}%".replace(".", ",")
 
 
-def safe_merge(left, right, left_key, right_key=None):
-    if left_key is None:
-        return left.copy()
+def unique_count(df, col):
+    if not col or col not in df.columns:
+        return 0
 
-    if right_key is None:
-        right_key = left_key
+    return df[col].nunique()
 
-    if left_key not in left.columns or right_key not in right.columns:
-        return left.copy()
 
-    return left.merge(
-        right,
-        left_on=left_key,
-        right_on=right_key,
-        how="left",
-        suffixes=("", "_master")
+def display_table(df, height=380):
+    if df is None or df.empty:
+        st.info("Belum ada data untuk ditampilkan.")
+    else:
+        st.dataframe(
+            df,
+            use_container_width=True,
+            hide_index=True,
+            height=height
+        )
+
+
+def chart_bar(
+    df,
+    x,
+    y,
+    title,
+    key,
+    horizontal=True,
+    color=None
+):
+    if df.empty:
+        st.info("Data grafik belum tersedia.")
+        return
+
+    fig = px.bar(
+        df,
+        x=x,
+        y=y,
+        orientation="h" if horizontal else "v",
+        title=title,
+        color=color,
+        text=x if horizontal else y,
+        color_continuous_scale="Blues"
     )
 
+    fig.update_layout(
+        template="plotly_white",
+        height=max(350, len(df) * 35),
+        margin=dict(l=15, r=25, t=65, b=30),
+        showlegend=False
+    )
+
+    if horizontal:
+        fig.update_traces(
+            texttemplate="%{text:.2f}",
+            textposition="outside"
+        )
+
+    st.plotly_chart(
+        fig,
+        use_container_width=True,
+        key=key
+    )
+
+
 # =========================================================
-# 3. LOKASI FILE EXCEL DI GITHUB REPOSITORY
+# 4. LOAD EXCEL FROM GITHUB REPOSITORY
 # =========================================================
 
-BASE_DIR = Path(__file__).parent
-
-EXCEL_FILE = BASE_DIR / "01_Data_Sales_2026_Dummy.xlsx"
-
-
-def get_excel_files():
-    if EXCEL_FILE.exists():
-        return [EXCEL_FILE]
-    return []
-
-
-# =========================================================
-# 4. MEMBACA EXCEL DARI GITHUB REPOSITORY
-# =========================================================
-
-@st.cache_data(show_spinner="Membaca data Excel...")
-def load_excel(file_path, modified_time):
-    data = pd.read_excel(
-        file_path,
+@st.cache_data(show_spinner="Membaca dataset Fuboru...")
+def load_excel(path, modified):
+    workbook = pd.read_excel(
+        path,
         sheet_name=None
     )
 
     return {
         name: df.copy()
-        for name, df in data.items()
+        for name, df in workbook.items()
         if name != "Petunjuk"
     }
 
 
-files = get_excel_files()
-
-if not files:
+if not EXCEL_FILE.exists():
     st.error(
-        "File Excel tidak ditemukan di repository GitHub. "
-        "Pastikan 01_Data_Sales_2026_Dummy.xlsx "
-        "berada satu folder dengan app.py."
+        "Dataset tidak ditemukan. Pastikan file "
+        "01_Data_Sales_2026_Dummy.xlsx berada satu folder "
+        "dengan app.py di GitHub."
     )
     st.stop()
 
-
-selected_file = files[0]
-
-st.sidebar.success(
-    f"Dataset: {selected_file.name}"
-)
-
-
 try:
     data = load_excel(
-        str(selected_file),
-        os.path.getmtime(selected_file)
+        str(EXCEL_FILE),
+        EXCEL_FILE.stat().st_mtime
     )
-
 except Exception as e:
     st.error(f"Gagal membaca Excel: {e}")
     st.stop()
 
 
-# =========================================================
-# 5. VALIDASI SHEET
-# =========================================================
-
 missing_sheets = [
-    s for s in SHEETS
-    if s not in data
+    sheet for sheet in SHEETS
+    if sheet not in data
 ]
 
 if missing_sheets:
     st.error(f"Sheet tidak ditemukan: {missing_sheets}")
-    st.write("Sheet yang tersedia:", list(data.keys()))
+    st.write("Sheet tersedia:", list(data.keys()))
     st.stop()
 
 
 # =========================================================
-# 5. AMBIL TABEL
+# 5. LOAD TABLES
 # =========================================================
 
 branch = data["Master_Cabang"].copy()
@@ -323,8 +333,9 @@ visit = data["Realisasi_Visit"].copy()
 orders = data["Master_Order"].copy()
 detail = data["Detail_Order"].copy()
 
+
 # =========================================================
-# 6. DETEKSI KOLOM
+# 6. COLUMN DETECTION
 # =========================================================
 
 CB = find_col(branch, ["Kode Cabang"])
@@ -337,8 +348,16 @@ SCB = find_col(salesman, ["Kode Cabang"])
 CC = find_col(customer, ["Kode Customer"])
 CN = find_col(customer, ["Nama Customer"])
 CCB = find_col(customer, ["Kode Cabang"])
-LIMIT = find_col(customer, ["Kredit Limit", "Credit Limit"])
-BALANCE = find_col(customer, ["Saldo Piutang Awal", "Saldo Piutang"])
+
+LIMIT = find_col(customer, [
+    "Kredit Limit",
+    "Credit Limit"
+])
+
+BALANCE = find_col(customer, [
+    "Saldo Piutang Awal",
+    "Saldo Piutang"
+])
 
 VS = find_col(visit, ["Kode Sales", "Kode Salesman"])
 VC = find_col(visit, ["Kode Customer"])
@@ -346,159 +365,48 @@ VI = find_col(visit, ["Kode Visit"])
 VIN = find_col(visit, ["Clock In"])
 VOUT = find_col(visit, ["Clock Out"])
 
-PLAN_ID = find_col(plan, ["Kode Plan", "Kode Sales Plan"])
-PLAN_SALES = find_col(plan, ["Kode Sales", "Kode Salesman"])
+PLAN_ID = find_col(plan, [
+    "Kode Plan",
+    "Kode Sales Plan"
+])
+
+PLAN_SALES = find_col(plan, [
+    "Kode Sales",
+    "Kode Salesman"
+])
+
+VISIT_PLAN = find_col(visit, [
+    "Kode Plan",
+    "Kode Sales Plan"
+])
 
 ORDER_ID = find_col(orders, ["Kode Order"])
 ORDER_VISIT = find_col(orders, ["Kode Visit"])
 ORDER_CUSTOMER = find_col(orders, ["Kode Customer"])
-ORDER_DATE = find_col(orders, ["Tanggal Order", "Tanggal"])
-ORDER_TOTAL = find_col(
-    orders,
-    ["Total Order", "Grand Total", "Total Penjualan", "Nilai Order"]
-)
+
+ORDER_TOTAL = find_col(orders, [
+    "Total Order",
+    "Grand Total",
+    "Total Penjualan",
+    "Nilai Order",
+    "Total"
+])
 
 DETAIL_ORDER_ID = find_col(detail, ["Kode Order"])
 DETAIL_PRODUCT = find_col(detail, ["Kode Barang"])
 DETAIL_QTY = find_col(detail, ["Qty", "Quantity", "Jumlah"])
-DETAIL_PRICE = find_col(detail, ["Harga", "Harga Satuan"])
+DETAIL_PRICE = find_col(detail, ["Harga Satuan", "Harga"])
 DETAIL_DISCOUNT = find_col(detail, ["Diskon", "Discount", "Disc"])
 
-# =========================================================
-# 7. PERSIAPAN DATA KUNJUNGAN
-# =========================================================
-
-visit_detail = visit.copy()
-
-# Hubungkan salesman untuk memperoleh cabang
-if VS and SC:
-    sales_mapping = salesman[[SC]].copy()
-
-    if SCB:
-        sales_mapping[SCB] = salesman[SCB]
-
-    if SN:
-        sales_mapping[SN] = salesman[SN]
-
-    sales_mapping = sales_mapping.drop_duplicates(subset=[SC])
-
-    visit_detail = visit_detail.merge(
-        sales_mapping,
-        left_on=VS,
-        right_on=SC,
-        how="left",
-        suffixes=("", "_sales")
-    )
-
-    if SCB and SCB + "_sales" in visit_detail.columns:
-        branch_code_col = SCB + "_sales"
-    else:
-        branch_code_col = SCB
-
-else:
-    branch_code_col = None
-
-# Tambahkan nama cabang
-if branch_code_col and CB and BN:
-    branch_mapping = branch[[CB, BN]].drop_duplicates()
-
-    visit_detail = visit_detail.merge(
-        branch_mapping,
-        left_on=branch_code_col,
-        right_on=CB,
-        how="left",
-        suffixes=("", "_branch")
-    )
-
-    branch_name_col = BN
-else:
-    branch_name_col = None
-
-# Tambahkan nama salesman jika belum tersedia
-sales_name_col = SN if SN in visit_detail.columns else None
-
-if not sales_name_col and VS and SC and SN:
-    visit_detail = visit_detail.merge(
-        salesman[[SC, SN]].drop_duplicates(),
-        left_on=VS,
-        right_on=SC,
-        how="left",
-        suffixes=("", "_sales")
-    )
-    sales_name_col = SN
+GPS_DISTANCE = find_col(visit, [
+    "Jarak GPS Meter",
+    "GPS Distance Meter",
+    "Jarak GPS",
+    "Distance Meter"
+])
 
 # =========================================================
-# 8. HITUNG EFFECTIVE CALL
-# =========================================================
-
-if VI and ORDER_VISIT:
-    order_visit_ids = set(orders[ORDER_VISIT].dropna())
-
-    visit_detail["Effective"] = (
-        visit_detail[VI].isin(order_visit_ids).astype(int)
-    )
-else:
-    visit_detail["Effective"] = 0
-
-# Satu kode visit dihitung satu kali
-if VI:
-    visit_unique = visit_detail.drop_duplicates(
-        subset=[VI]
-    ).copy()
-else:
-    visit_unique = visit_detail.copy()
-
-visit_unique["Effective"] = visit_unique["Effective"].fillna(0)
-
-# =========================================================
-# 9. HITUNG DURASI KUNJUNGAN
-# =========================================================
-
-def convert_time_to_minutes(series):
-    result = []
-
-    for value in series:
-        if pd.isna(value):
-            result.append(np.nan)
-        elif hasattr(value, "hour"):
-            result.append(
-                value.hour * 60 +
-                value.minute +
-                value.second / 60
-            )
-        else:
-            try:
-                t = pd.to_datetime(str(value), errors="coerce")
-                if pd.isna(t):
-                    result.append(np.nan)
-                else:
-                    result.append(
-                        t.hour * 60 +
-                        t.minute +
-                        t.second / 60
-                    )
-            except:
-                result.append(np.nan)
-
-    return pd.Series(result, index=series.index)
-
-
-if VIN and VOUT:
-    clock_in = convert_time_to_minutes(visit_unique[VIN])
-    clock_out = convert_time_to_minutes(visit_unique[VOUT])
-
-    visit_unique["Durasi Menit"] = clock_out - clock_in
-
-    visit_unique.loc[
-        visit_unique["Durasi Menit"] < 0,
-        "Durasi Menit"
-    ] += 1440
-
-else:
-    visit_unique["Durasi Menit"] = np.nan
-
-# =========================================================
-# 10. DATA ORDER
+# 7. PREPARE ORDER DATA
 # =========================================================
 
 orders_work = orders.copy()
@@ -508,29 +416,362 @@ if ORDER_TOTAL:
         orders_work[ORDER_TOTAL]
     )
 else:
-    orders_work["Nilai Order Analisis"] = 0
+    orders_work["Nilai Order Analisis"] = np.nan
+
+# Fallback: calculate from order detail if total is absent
+if (
+    orders_work["Nilai Order Analisis"].isna().all()
+    and DETAIL_ORDER_ID
+    and DETAIL_QTY
+    and DETAIL_PRICE
+    and ORDER_ID
+):
+    detail_work = detail.copy()
+
+    detail_work["Qty Analisis"] = numeric(
+        detail_work[DETAIL_QTY]
+    )
+
+    detail_work["Harga Analisis"] = numeric(
+        detail_work[DETAIL_PRICE]
+    )
+
+    detail_work["Subtotal Analisis"] = (
+        detail_work["Qty Analisis"] *
+        detail_work["Harga Analisis"]
+    )
+
+    if DETAIL_DISCOUNT:
+        detail_work["Diskon Analisis"] = numeric(
+            detail_work[DETAIL_DISCOUNT]
+        ).fillna(0)
+
+        detail_work["Subtotal Analisis"] -= (
+            detail_work["Diskon Analisis"]
+        )
+
+    order_totals = (
+        detail_work.groupby(DETAIL_ORDER_ID)[
+            "Subtotal Analisis"
+        ]
+        .sum()
+        .reset_index()
+    )
+
+    orders_work = orders_work.drop(
+        columns=["Nilai Order Analisis"]
+    ).merge(
+        order_totals,
+        left_on=ORDER_ID,
+        right_on=DETAIL_ORDER_ID,
+        how="left"
+    )
+
+    orders_work["Nilai Order Analisis"] = (
+        orders_work["Subtotal Analisis"].fillna(0)
+    )
+
+else:
+    orders_work["Nilai Order Analisis"] = (
+        orders_work["Nilai Order Analisis"].fillna(0)
+    )
 
 total_sales = orders_work["Nilai Order Analisis"].sum()
 
+
 # =========================================================
-# 11. DATA CUSTOMER DAN RISIKO KREDIT
+# 8. PREPARE VISIT AND MASTER RELATIONSHIPS
+# =========================================================
+
+visit_detail = visit.copy()
+
+if VS and SC:
+    sales_map = salesman.drop_duplicates(
+        subset=[SC]
+    ).set_index(SC)
+
+    visit_detail["Nama Sales Analisis"] = (
+        visit_detail[VS].map(sales_map[SN])
+        if SN else visit_detail[VS]
+    )
+
+    if SCB:
+        visit_detail["Kode Cabang Analisis"] = (
+            visit_detail[VS].map(sales_map[SCB])
+        )
+
+        if CB and BN:
+            branch_map = branch.drop_duplicates(
+                subset=[CB]
+            ).set_index(CB)
+
+            visit_detail["Nama Cabang Analisis"] = (
+                visit_detail["Kode Cabang Analisis"].map(
+                    branch_map[BN]
+                )
+            )
+        else:
+            visit_detail["Nama Cabang Analisis"] = "Tidak diketahui"
+
+    else:
+        visit_detail["Nama Cabang Analisis"] = "Tidak diketahui"
+
+else:
+    visit_detail["Nama Sales Analisis"] = "Tidak diketahui"
+    visit_detail["Nama Cabang Analisis"] = "Tidak diketahui"
+
+BRANCH_NAME = "Nama Cabang Analisis"
+SALES_NAME = "Nama Sales Analisis"
+
+# One row per unique visit
+if VI:
+    visit_unique = visit_detail.drop_duplicates(
+        subset=[VI]
+    ).copy()
+else:
+    visit_unique = visit_detail.copy()
+
+# =========================================================
+# 9. EFFECTIVE CALL
+# =========================================================
+
+if VI and ORDER_VISIT:
+    order_visit_ids = set(
+        orders_work[ORDER_VISIT].dropna()
+    )
+
+    visit_unique["Effective"] = (
+        visit_unique[VI].isin(order_visit_ids).astype(int)
+    )
+else:
+    visit_unique["Effective"] = 0
+
+visit_unique["Effective"] = (
+    visit_unique["Effective"].fillna(0)
+)
+
+# Per salesman
+effective_sales = (
+    visit_unique.groupby(
+        [VS, SALES_NAME],
+        dropna=False
+    )
+    .agg(
+        Total_Visit=("Effective", "size"),
+        Effective_Visit=("Effective", "sum")
+    )
+    .reset_index()
+) if VS else pd.DataFrame()
+
+if not effective_sales.empty:
+    effective_sales["Effective Call"] = (
+        effective_sales["Effective_Visit"] /
+        effective_sales["Total_Visit"].replace(0, np.nan) * 100
+    )
+
+# Per branch
+effective_branch = (
+    visit_unique.groupby(
+        BRANCH_NAME,
+        dropna=False
+    )
+    .agg(
+        Total_Visit=("Effective", "size"),
+        Effective_Visit=("Effective", "sum")
+    )
+    .reset_index()
+)
+
+effective_branch["Effective Call"] = (
+    effective_branch["Effective_Visit"] /
+    effective_branch["Total_Visit"].replace(0, np.nan) * 100
+)
+
+
+# =========================================================
+# 10. VISIT DURATION
+# =========================================================
+
+def time_to_minutes(series):
+    result = []
+
+    for value in series:
+        if pd.isna(value):
+            result.append(np.nan)
+
+        elif hasattr(value, "hour"):
+            result.append(
+                value.hour * 60 +
+                value.minute +
+                value.second / 60
+            )
+
+        else:
+            try:
+                t = pd.to_datetime(
+                    str(value),
+                    errors="coerce"
+                )
+
+                if pd.isna(t):
+                    result.append(np.nan)
+                else:
+                    result.append(
+                        t.hour * 60 +
+                        t.minute +
+                        t.second / 60
+                    )
+            except Exception:
+                result.append(np.nan)
+
+    return pd.Series(
+        result,
+        index=series.index
+    )
+
+
+if VIN and VOUT:
+    visit_unique["Clock In Menit"] = time_to_minutes(
+        visit_unique[VIN]
+    )
+
+    visit_unique["Clock Out Menit"] = time_to_minutes(
+        visit_unique[VOUT]
+    )
+
+    visit_unique["Durasi Menit"] = (
+        visit_unique["Clock Out Menit"] -
+        visit_unique["Clock In Menit"]
+    )
+
+    visit_unique.loc[
+        visit_unique["Durasi Menit"] < 0,
+        "Durasi Menit"
+    ] += 1440
+
+else:
+    visit_unique["Durasi Menit"] = np.nan
+
+
+# =========================================================
+# 11. VISIT COMPLIANCE
+# =========================================================
+
+compliance_available = False
+
+compliance_sales = pd.DataFrame()
+compliance_branch = pd.DataFrame()
+
+if (
+    PLAN_ID
+    and PLAN_SALES
+    and VISIT_PLAN
+    and VS
+):
+    planned = plan[
+        [PLAN_ID, PLAN_SALES]
+    ].dropna().drop_duplicates()
+
+    actual = visit[
+        [VISIT_PLAN, VS]
+    ].dropna().drop_duplicates()
+
+    actual = actual.rename(
+        columns={VISIT_PLAN: PLAN_ID}
+    )
+
+    # Match planned visit by plan ID and salesman
+    actual_pairs = set(
+        zip(actual[PLAN_ID], actual[VS])
+    )
+
+    planned["Terealisasi"] = [
+        int((row[PLAN_ID], row[PLAN_SALES]) in actual_pairs)
+        for _, row in planned.iterrows()
+    ]
+
+    compliance_sales = (
+        planned.groupby(PLAN_SALES)
+        .agg(
+            Total_Rencana=(PLAN_ID, "nunique"),
+            Rencana_Terealisasi=("Terealisasi", "sum")
+        )
+        .reset_index()
+    )
+
+    compliance_sales["Visit Compliance"] = (
+        compliance_sales["Rencana_Terealisasi"] /
+        compliance_sales["Total_Rencana"].replace(0, np.nan) * 100
+    )
+
+    if SC and SN:
+        sales_lookup = salesman[
+            [SC, SN] + ([SCB] if SCB else [])
+        ].drop_duplicates(subset=[SC])
+
+        compliance_sales = compliance_sales.merge(
+            sales_lookup,
+            left_on=PLAN_SALES,
+            right_on=SC,
+            how="left"
+        )
+
+    if SCB and CB and BN and SCB in compliance_sales.columns:
+        compliance_sales = compliance_sales.merge(
+            branch[[CB, BN]].drop_duplicates(),
+            left_on=SCB,
+            right_on=CB,
+            how="left"
+        )
+
+        compliance_branch = (
+            compliance_sales.groupby(
+                [CB, BN],
+                dropna=False
+            )
+            .agg(
+                Total_Rencana=("Total_Rencana", "sum"),
+                Rencana_Terealisasi=(
+                    "Rencana_Terealisasi", "sum"
+                )
+            )
+            .reset_index()
+        )
+
+        compliance_branch["Visit Compliance"] = (
+            compliance_branch["Rencana_Terealisasi"] /
+            compliance_branch["Total_Rencana"].replace(0, np.nan) * 100
+        )
+
+    compliance_available = True
+
+
+# =========================================================
+# 12. CREDIT RISK
 # =========================================================
 
 credit = customer.copy()
 
-if LIMIT:
-    credit["Limit Analisis"] = numeric(credit[LIMIT])
-else:
-    credit["Limit Analisis"] = np.nan
+if CC:
+    credit = credit.drop_duplicates(
+        subset=[CC]
+    )
 
-if BALANCE:
-    credit["Saldo Awal Analisis"] = numeric(credit[BALANCE])
-else:
-    credit["Saldo Awal Analisis"] = np.nan
+credit["Limit Analisis"] = (
+    numeric(credit[LIMIT])
+    if LIMIT else np.nan
+)
 
-if ORDER_CUSTOMER and ORDER_TOTAL and CC:
+credit["Saldo Awal Analisis"] = (
+    numeric(credit[BALANCE])
+    if BALANCE else np.nan
+)
+
+if ORDER_CUSTOMER and CC:
     order_customer = (
-        orders_work.groupby(ORDER_CUSTOMER)["Nilai Order Analisis"]
+        orders_work.groupby(ORDER_CUSTOMER)[
+            "Nilai Order Analisis"
+        ]
         .sum()
         .reset_index()
     )
@@ -549,24 +790,32 @@ else:
     credit["Nilai Order Analisis"] = 0
 
 credit["Estimasi Saldo Setelah Order"] = (
-    credit["Saldo Awal Analisis"] +
+    credit["Saldo Awal Analisis"].fillna(0) +
     credit["Nilai Order Analisis"]
 )
 
-credit["Melebihi Limit"] = (
-    credit["Estimasi Saldo Setelah Order"] >
+credit["Kelebihan Limit"] = (
+    credit["Estimasi Saldo Setelah Order"] -
     credit["Limit Analisis"]
+).clip(lower=0)
+
+credit["Melebihi Limit"] = (
+    credit["Kelebihan Limit"] > 0
 )
 
-# =========================================================
-# 12. DATA QUALITY CHECK
-# =========================================================
+risky = credit[
+    credit["Melebihi Limit"]
+].copy()
 
-def duplicate_count(df, key):
-    if key is None:
-        return None
-    return int(df[key].duplicated().sum())
+risky = risky.sort_values(
+    "Kelebihan Limit",
+    ascending=False
+)
 
+
+# =========================================================
+# 13. DATA QUALITY
+# =========================================================
 
 quality_rows = []
 
@@ -576,18 +825,60 @@ for name, df in data.items():
         "Jumlah Baris": len(df),
         "Jumlah Kolom": len(df.columns),
         "Sel Kosong": int(df.isna().sum().sum()),
+        "Persentase Kosong": round(
+            df.isna().sum().sum() /
+            max(df.size, 1) * 100,
+            2
+        ),
         "Baris Duplikat": int(df.duplicated().sum())
     })
 
 quality_df = pd.DataFrame(quality_rows)
 
-# Foreign key checks
+# Primary key checks
+key_definitions = [
+    ("Master_Cabang", CB),
+    ("Master_Salesman", SC),
+    ("Master_Customer", CC),
+    ("Master_Barang", find_col(product, ["Kode Barang"])),
+    ("Realisasi_Visit", VI),
+    ("Master_Order", ORDER_ID)
+]
+
+primary_rows = []
+
+for table_name, key in key_definitions:
+    if key:
+        df = data[table_name]
+
+        primary_rows.append({
+            "Tabel": table_name,
+            "Primary Key": key,
+            "Duplikasi Key": int(df[key].duplicated().sum()),
+            "Key Kosong": int(df[key].isna().sum()),
+            "Status": (
+                "Perlu pemeriksaan"
+                if df[key].duplicated().sum() > 0
+                or df[key].isna().sum() > 0
+                else "Sesuai"
+            )
+        })
+
+primary_df = pd.DataFrame(primary_rows)
+
+# Relationship checks
 relationship_rows = []
 
-def check_relation(source_df, source_key, target_df, target_key, label):
-    if source_key and target_key:
-        source_values = set(source_df[source_key].dropna())
-        target_values = set(target_df[target_key].dropna())
+
+def check_relation(source, source_key, target, target_key, label):
+    if (
+        source_key
+        and target_key
+        and source_key in source.columns
+        and target_key in target.columns
+    ):
+        source_values = set(source[source_key].dropna())
+        target_values = set(target[target_key].dropna())
 
         unmatched = source_values - target_values
 
@@ -595,7 +886,10 @@ def check_relation(source_df, source_key, target_df, target_key, label):
             "Relasi": label,
             "Jumlah Kode Sumber": len(source_values),
             "Kode Tidak Ditemukan": len(unmatched),
-            "Status": "Perlu pemeriksaan" if unmatched else "Sesuai"
+            "Status": (
+                "Perlu pemeriksaan"
+                if unmatched else "Sesuai"
+            )
         })
 
 
@@ -624,147 +918,47 @@ check_relation(
     "Order → Visit"
 )
 
+if DETAIL_ORDER_ID and ORDER_ID:
+    check_relation(
+        detail, DETAIL_ORDER_ID, orders, ORDER_ID,
+        "Detail Order → Master Order"
+    )
+
 relationship_df = pd.DataFrame(relationship_rows)
 
-# =========================================================
-# 13. HITUNG KEPATUHAN KUNJUNGAN
-# =========================================================
+missing_rows = []
 
-# Kepatuhan dihitung berdasarkan jumlah rencana
-# yang terealisasi, jika tersedia kode plan pada kedua tabel.
+for name, df in data.items():
+    for col in df.columns:
+        count = int(df[col].isna().sum())
 
-visit_plan_col = find_col(
-    visit,
-    ["Kode Plan", "Kode Sales Plan"]
-)
+        if count > 0:
+            missing_rows.append({
+                "Tabel": name,
+                "Kolom": col,
+                "Jumlah Kosong": count,
+                "Persentase Kosong": round(
+                    count / max(len(df), 1) * 100,
+                    2
+                )
+            })
 
-compliance_available = False
-compliance_sales = pd.DataFrame()
-compliance_branch = pd.DataFrame()
+missing_df = pd.DataFrame(missing_rows)
 
-if PLAN_ID and visit_plan_col and PLAN_SALES and VS:
-
-    planned = plan[[PLAN_ID, PLAN_SALES]].drop_duplicates()
-
-    actual = visit[[visit_plan_col, VS]].dropna().drop_duplicates()
-
-    actual = actual.rename(
-        columns={visit_plan_col: PLAN_ID}
-    )
-
-    planned["Terealisasi"] = (
-        planned[PLAN_ID].isin(set(actual[PLAN_ID])).astype(int)
-    )
-
-    compliance_sales = (
-        planned.groupby(PLAN_SALES)
-        .agg(
-            Total_Rencana=(PLAN_ID, "nunique"),
-            Rencana_Terealisasi=("Terealisasi", "sum")
-        )
-        .reset_index()
-    )
-
-    compliance_sales["Visit Compliance"] = (
-        compliance_sales["Rencana_Terealisasi"] /
-        compliance_sales["Total_Rencana"].replace(0, np.nan) * 100
-    )
-
-    compliance_sales = compliance_sales.merge(
-        salesman[[SC, SN, SCB]].drop_duplicates(),
-        left_on=PLAN_SALES,
-        right_on=SC,
-        how="left"
-    )
-
-    if CB and BN:
-        compliance_sales = compliance_sales.merge(
-            branch[[CB, BN]].drop_duplicates(),
-            left_on=SCB,
-            right_on=CB,
-            how="left"
-        )
-
-        compliance_branch = (
-            compliance_sales.groupby([CB, BN])
-            .agg(
-                Total_Rencana=("Total_Rencana", "sum"),
-                Rencana_Terealisasi=("Rencana_Terealisasi", "sum")
-            )
-            .reset_index()
-        )
-
-        compliance_branch["Visit Compliance"] = (
-            compliance_branch["Rencana_Terealisasi"] /
-            compliance_branch["Total_Rencana"].replace(0, np.nan) * 100
-        )
-
-    compliance_available = True
-
-
-# =========================================================
-# 14. EFFECTIVE CALL PER SALESMAN DAN CABANG
-# =========================================================
-
-effective_sales = pd.DataFrame()
-effective_branch = pd.DataFrame()
-
-if VS and sales_name_col:
-    effective_sales = (
-        visit_unique.groupby([VS, sales_name_col])
-        .agg(
-            Total_Visit=(VI, "nunique") if VI else ("Effective", "size"),
-            Effective_Visit=("Effective", "sum")
-        )
-        .reset_index()
-    )
-
-    effective_sales["Effective Call"] = (
-        effective_sales["Effective_Visit"] /
-        effective_sales["Total_Visit"].replace(0, np.nan) * 100
-    )
-
-    if SCB and branch_code_col:
-        mapping = salesman[[SC, SCB]].drop_duplicates()
-
-        effective_sales = effective_sales.merge(
-            mapping,
-            left_on=VS,
-            right_on=SC,
-            how="left"
-        )
-
-        if CB and BN:
-            effective_sales = effective_sales.merge(
-                branch[[CB, BN]].drop_duplicates(),
-                left_on=SCB,
-                right_on=CB,
-                how="left"
-            )
-
-if branch_name_col:
-    effective_branch = (
-        visit_unique.groupby(branch_name_col)
-        .agg(
-            Total_Visit=(VI, "nunique") if VI else ("Effective", "size"),
-            Effective_Visit=("Effective", "sum")
-        )
-        .reset_index()
-    )
-
-    effective_branch["Effective Call"] = (
-        effective_branch["Effective_Visit"] /
-        effective_branch["Total_Visit"].replace(0, np.nan) * 100
+if not missing_df.empty:
+    missing_df = missing_df.sort_values(
+        "Persentase Kosong",
+        ascending=False
     )
 
 
 # =========================================================
-# 15. INDIKASI ANOMALI OPERASIONAL
+# 14. FRAUD AND OPERATIONAL ANOMALIES
 # =========================================================
 
-# Durasi kunjungan
 short_visit = visit_unique[
-    visit_unique["Durasi Menit"] < 10
+    visit_unique["Durasi Menit"].notna()
+    & (visit_unique["Durasi Menit"] < 10)
 ].copy()
 
 missing_clockout = (
@@ -772,37 +966,60 @@ missing_clockout = (
     if VOUT else 0
 )
 
-# GPS
-gps_distance_col = find_col(
-    visit,
-    ["Jarak GPS Meter", "GPS Distance", "Jarak GPS", "Distance Meter"]
+missing_out = (
+    visit[visit[VOUT].isna()].copy()
+    if VOUT else pd.DataFrame()
 )
 
-if gps_distance_col:
+# GPS anomaly from an existing distance column
+gps_anomaly = pd.DataFrame()
+
+if GPS_DISTANCE:
     visit_unique["GPS Analisis"] = numeric(
-        visit_unique[gps_distance_col]
+        visit_unique[GPS_DISTANCE]
     )
+
     gps_anomaly = visit_unique[
         visit_unique["GPS Analisis"] > 1000
-    ]
-else:
-    gps_anomaly = pd.DataFrame()
+    ].copy()
 
-# Diskon
-discount_anomaly = pd.DataFrame()
+# Discount review
+discount_review = pd.DataFrame()
 
 if DETAIL_DISCOUNT:
     detail_work = detail.copy()
+
     detail_work["Diskon Analisis"] = numeric(
         detail_work[DETAIL_DISCOUNT]
     )
 
-    discount_anomaly = detail_work[
+    discount_review = detail_work[
         detail_work["Diskon Analisis"] > 0
     ].copy()
 
+# Only classify as over-policy when a limit column exists
+DISCOUNT_LIMIT = find_col(detail, [
+    "Batas Diskon",
+    "Maksimal Diskon",
+    "Max Discount",
+    "Limit Diskon"
+])
+
+if DISCOUNT_LIMIT and DETAIL_DISCOUNT:
+    detail_work["Batas Diskon Analisis"] = numeric(
+        detail_work[DISCOUNT_LIMIT]
+    )
+
+    discount_anomaly = detail_work[
+        detail_work["Diskon Analisis"]
+        > detail_work["Batas Diskon Analisis"]
+    ].copy()
+else:
+    discount_anomaly = pd.DataFrame()
+
+
 # =========================================================
-# 16. HEADER DASHBOARD
+# 15. HEADER AND SIDEBAR
 # =========================================================
 
 st.markdown("""
@@ -812,93 +1029,79 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-# Ambil waktu akhir kunjungan yang valid
-if VOUT and VOUT in visit.columns:
-    waktu_valid = visit[VOUT].dropna()
-
-    waktu_akhir = (
-        max(waktu_valid.astype(str))
-        if not waktu_valid.empty
-        else "-"
-    )
-else:
-    waktu_akhir = "-"
-
 st.caption(
-    f"File: {selected_file.name} | "
-    f"Periode data: {visit[VIN].min() if VIN else '-'} "
-    f"sampai {waktu_akhir}"
+    f"Dataset: {EXCEL_FILE.name} | "
+    f"Total tabel: {len(data)} | "
+    f"Total data kunjungan: {len(visit_unique):,}"
 )
-
-# =========================================================
-# 17. SIDEBAR FILTER
-# =========================================================
 
 st.sidebar.title("FUBORU ANALYTICS")
 st.sidebar.caption("Management Dashboard")
+st.sidebar.success("Dataset berhasil dimuat")
 
-if branch_name_col:
-    branch_options = ["Semua Cabang"] + sorted(
-        visit_unique[branch_name_col].dropna().astype(str).unique().tolist()
+# Branch filter
+branch_options = ["Semua Cabang"]
+
+if BRANCH_NAME in visit_unique.columns:
+    branch_options += sorted(
+        visit_unique[BRANCH_NAME]
+        .dropna()
+        .astype(str)
+        .unique()
+        .tolist()
     )
 
-    selected_branch = st.sidebar.selectbox(
-        "Filter Cabang",
-        branch_options
-    )
-else:
-    selected_branch = "Semua Cabang"
+selected_branch = st.sidebar.selectbox(
+    "Filter Cabang",
+    branch_options
+)
 
 filtered_visit = visit_unique.copy()
 
-if (
-    selected_branch != "Semua Cabang"
-    and branch_name_col
-):
+if selected_branch != "Semua Cabang":
     filtered_visit = filtered_visit[
-        filtered_visit[branch_name_col].astype(str) == selected_branch
+        filtered_visit[BRANCH_NAME].astype(str)
+        == selected_branch
     ]
 
-filtered_orders = orders_work.copy()
+filtered_effective = (
+    filtered_visit["Effective"].sum()
+)
+
+effective_rate = (
+    filtered_effective / len(filtered_visit) * 100
+    if len(filtered_visit) else 0
+)
 
 # =========================================================
-# 18. KPI UTAMA
+# 16. EXECUTIVE KPI
 # =========================================================
 
 st.subheader("Executive Overview")
 
-col1, col2, col3, col4 = st.columns(4)
+k1, k2, k3, k4 = st.columns(4)
 
-col1.metric(
+k1.metric(
     "Total Kunjungan",
     f"{len(filtered_visit):,}"
 )
 
-col2.metric(
+k2.metric(
     "Effective Visit",
-    f"{int(filtered_visit['Effective'].sum()):,}"
+    f"{int(filtered_effective):,}"
 )
 
-effective_rate = (
-    filtered_visit["Effective"].mean() * 100
-    if len(filtered_visit) else 0
-)
-
-col3.metric(
+k3.metric(
     "Effective Call",
     pct(effective_rate)
 )
 
-col4.metric(
+k4.metric(
     "Total Penjualan",
     money(total_sales)
 )
 
 st.divider()
-
-# =========================================================
-# 19. TAB DASHBOARD
-# =========================================================
 
 tabs = st.tabs([
     "Executive Overview",
@@ -922,60 +1125,95 @@ with tabs[0]:
     c1, c2 = st.columns(2)
 
     with c1:
-        if not effective_branch.empty:
-            fig = px.bar(
-                effective_branch.sort_values("Effective Call"),
-                x="Effective Call",
-                y=branch_name_col,
-                orientation="h",
-                text="Effective Call",
-                title="Effective Call per Cabang",
-                color="Effective Call",
-                color_continuous_scale="Blues"
-            )
+        st.markdown("#### Effective Call per Cabang")
 
-            fig.update_traces(
-                texttemplate="%{text:.2f}%",
-                textposition="outside"
-            )
-
-            st.plotly_chart(fig, use_container_width=True, key="overview_effective_branch")
-        else:
-            st.info("Data cabang belum dapat dihitung.")
+        chart_bar(
+            effective_branch.sort_values(
+                "Effective Call"
+            ),
+            "Effective Call",
+            BRANCH_NAME,
+            "Effective Call per Cabang (%)",
+            "overview_effective_branch"
+        )
 
     with c2:
+        st.markdown("#### Visit Compliance per Cabang")
+
         if not compliance_branch.empty:
-            fig = px.bar(
-                compliance_branch.sort_values("Visit Compliance"),
-                x="Visit Compliance",
-                y=BN,
-                orientation="h",
-                text="Visit Compliance",
-                title="Visit Compliance per Cabang",
-                color="Visit Compliance",
-                color_continuous_scale="Teal"
+            chart_bar(
+                compliance_branch.sort_values(
+                    "Visit Compliance"
+                ),
+                "Visit Compliance",
+                BN,
+                "Visit Compliance per Cabang (%)",
+                "overview_compliance_branch"
             )
-
-            fig.update_traces(
-                texttemplate="%{text:.2f}%",
-                textposition="outside"
-            )
-
-            st.plotly_chart(fig, use_container_width=True, key="overview_compliance_branch")
         else:
-            st.info(
-                "Visit compliance tidak dapat dihitung karena "
-                "relasi kode rencana dan realisasi tidak ditemukan."
+            st.warning(
+                "Visit Compliance belum dapat dihitung. "
+                "Pastikan kode plan tersedia di kedua tabel."
             )
 
-    st.subheader("Indikator Risiko")
+    st.markdown("### Indikator Risiko")
 
     r1, r2, r3, r4 = st.columns(4)
 
-    r1.metric("Clock Out Kosong", f"{missing_clockout:,}")
-    r2.metric("Kunjungan < 10 Menit", f"{len(short_visit):,}")
-    r3.metric("GPS > 1 KM", f"{len(gps_anomaly):,}")
-    r4.metric("Customer Melebihi Limit", f"{int(credit['Melebihi Limit'].sum()):,}")
+    r1.metric(
+        "Clock Out Kosong",
+        f"{missing_clockout:,}"
+    )
+
+    r2.metric(
+        "Kunjungan < 10 Menit",
+        f"{len(short_visit):,}"
+    )
+
+    r3.metric(
+        "GPS > 1 KM",
+        f"{len(gps_anomaly):,}"
+    )
+
+    r4.metric(
+        "Customer Melebihi Limit",
+        f"{len(risky):,}"
+    )
+
+    st.markdown("### Ringkasan Temuan")
+
+    st.markdown(
+        f"""
+        <div class="section-note">
+        <b>Sales Performance</b><br>
+        Terdapat {len(filtered_visit):,} kunjungan dengan
+        effective call sebesar {pct(effective_rate)}.
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        f"""
+        <div class="warning-note">
+        <b>Operational Monitoring</b><br>
+        Terdapat {missing_clockout:,} kunjungan tanpa Clock Out
+        dan {len(short_visit):,} kunjungan berdurasi di bawah 10 menit.
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        f"""
+        <div class="warning-note">
+        <b>Credit Risk</b><br>
+        Terdapat {len(risky):,} customer dengan estimasi
+        saldo setelah order melebihi kredit limit.
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
 
 
 # =========================================================
@@ -987,74 +1225,72 @@ with tabs[1]:
     st.subheader("1. Pemeriksaan Kualitas Data dan Relasi")
 
     st.markdown(
-        '<div class="note">Pemeriksaan mencakup kelengkapan data, '
-        'duplikasi, konsistensi, dan integritas relasi antar tabel.</div>',
+        '<div class="section-note">Analisis mencakup kelengkapan, '
+        'duplikasi, validitas primary key, dan integritas relasi '
+        'antar tabel.</div>',
         unsafe_allow_html=True
     )
 
+    total_rows = sum(len(df) for df in data.values())
+    total_missing = sum(
+        int(df.isna().sum().sum())
+        for df in data.values()
+    )
+
+    total_duplicates = sum(
+        int(df.duplicated().sum())
+        for df in data.values()
+    )
+
+    q1, q2, q3, q4 = st.columns(4)
+
+    q1.metric("Jumlah Tabel", len(data))
+    q2.metric("Total Baris", f"{total_rows:,}")
+    q3.metric("Total Sel Kosong", f"{total_missing:,}")
+    q4.metric("Total Baris Duplikat", f"{total_duplicates:,}")
+
     st.markdown("### Ringkasan Kualitas Data")
-    st.dataframe(
-        quality_df,
-        use_container_width=True,
-        hide_index=True
-    )
+    display_table(quality_df)
 
-    st.markdown("### Pemeriksaan Relasi Antar Tabel")
+    st.markdown("### Pemeriksaan Primary Key")
+    display_table(primary_df)
 
-    if not relationship_df.empty:
-        st.dataframe(
-            relationship_df,
-            use_container_width=True,
-            hide_index=True
-        )
-    else:
-        st.warning(
-            "Kolom kunci relasi belum berhasil diidentifikasi."
-        )
+    st.markdown("### Relasi Antar Tabel")
+    display_table(relationship_df)
 
-    st.markdown("### Kolom Kosong per Tabel")
-
-    missing_data = []
-
-    for name, df in data.items():
-        for col in df.columns:
-            missing_data.append({
-                "Tabel": name,
-                "Kolom": col,
-                "Jumlah Kosong": int(df[col].isna().sum()),
-                "Persentase Kosong": round(
-                    df[col].isna().mean() * 100, 2
-                )
-            })
-
-    missing_df = pd.DataFrame(missing_data)
-
-    missing_df = missing_df[
-        missing_df["Jumlah Kosong"] > 0
-    ].sort_values(
-        "Persentase Kosong",
-        ascending=False
-    )
-
-    st.dataframe(
-        missing_df,
-        use_container_width=True,
-        hide_index=True
-    )
+    st.markdown("### Kolom dengan Data Kosong")
+    display_table(missing_df)
 
     st.markdown("### Kesimpulan Data Quality")
 
+    if not relationship_df.empty:
+        relation_issues = int(
+            relationship_df["Kode Tidak Ditemukan"].sum()
+        )
+    else:
+        relation_issues = 0
+
+    if relation_issues > 0:
+        st.warning(
+            f"Ditemukan {relation_issues:,} kode yang tidak "
+            "memiliki pasangan pada tabel master atau tabel terkait. "
+            "Relasi tersebut perlu diverifikasi."
+        )
+    else:
+        st.success(
+            "Tidak ditemukan kode relasi yang tidak memiliki pasangan "
+            "pada relasi yang berhasil diperiksa."
+        )
+
     st.write(
         f"""
-        - Dataset terdiri dari {len(data)} tabel utama.
-        - Total data kunjungan sebanyak {len(visit):,} baris.
-        - Terdapat {int(visit.duplicated().sum()):,} baris duplikat
-          pada tabel kunjungan berdasarkan seluruh kolom.
-        - Terdapat {missing_clockout:,} data Clock Out yang kosong.
-        - Relasi antar tabel perlu dipastikan menggunakan kode unik
-          seperti Kode Sales, Kode Customer, Kode Visit, dan Kode Order.
-        - Data kosong dan kode yang tidak memiliki pasangan perlu
-          diverifikasi sebelum digunakan sebagai dasar keputusan.
+        - Dataset terdiri dari {len(data)} tabel.
+        - Total baris seluruh tabel: {total_rows:,}.
+        - Total sel kosong: {total_missing:,}.
+        - Total baris duplikat berdasarkan seluruh kolom: {total_duplicates:,}.
+        - Jumlah kunjungan unik: {len(visit_unique):,}.
+        - Pemeriksaan primary key dan foreign key membantu memastikan
+          integritas data sebelum analisis kinerja dilakukan.
         """
     )
 
@@ -1065,105 +1301,108 @@ with tabs[1]:
 
 with tabs[2]:
 
-    st.subheader("2. Analisis Kepatuhan Kunjungan dan Effective Call")
+    st.subheader("2. Visit Compliance dan Effective Call")
 
-    st.markdown("### Visit Compliance")
+    st.markdown(
+        '<div class="section-note">Visit Compliance mengukur '
+        'realisasi terhadap rencana kunjungan. Effective Call '
+        'mengukur proporsi kunjungan yang menghasilkan order.</div>',
+        unsafe_allow_html=True
+    )
 
-    if compliance_available:
+    st.markdown("### A. Visit Compliance per Cabang")
 
-        st.dataframe(
+    if not compliance_branch.empty:
+        display_table(
             compliance_branch.sort_values(
                 "Visit Compliance"
-            ) if not compliance_branch.empty else compliance_sales,
-            use_container_width=True,
-            hide_index=True
+            )
         )
 
-        if not compliance_branch.empty:
-            fig = px.bar(
-                compliance_branch.sort_values("Visit Compliance"),
-                x="Visit Compliance",
-                y=BN,
-                orientation="h",
-                color="Visit Compliance",
-                text="Visit Compliance",
-                title="Persentase Visit Compliance per Cabang",
-                color_continuous_scale="Blues"
-            )
-
-            fig.update_traces(
-                texttemplate="%{text:.2f}%",
-                textposition="outside"
-            )
-
-            st.plotly_chart(fig, use_container_width=True, key="tab_visit_compliance")
-
+        chart_bar(
+            compliance_branch.sort_values(
+                "Visit Compliance"
+            ),
+            "Visit Compliance",
+            BN,
+            "Visit Compliance per Cabang",
+            "visit_compliance_branch"
+        )
     else:
         st.warning(
-            "Kolom kode rencana kunjungan tidak ditemukan pada "
-            "Sales_Plan dan Realisasi_Visit. "
-            "Visit compliance belum bisa dihitung secara valid."
+            "Visit Compliance per cabang belum dapat dihitung "
+            "karena kode plan tidak ditemukan atau tidak cocok."
         )
 
-    st.markdown("### Effective Call per Cabang")
+    st.markdown("### B. Visit Compliance per Salesman")
 
-    if not effective_branch.empty:
-
-        st.dataframe(
-            effective_branch.sort_values("Effective Call"),
-            use_container_width=True,
-            hide_index=True
+    if not compliance_sales.empty:
+        display_table(
+            compliance_sales.sort_values(
+                "Visit Compliance"
+            )
         )
 
-        fig = px.bar(
-            effective_branch.sort_values("Effective Call"),
-            x="Effective Call",
-            y=branch_name_col,
-            orientation="h",
-            text="Effective Call",
-            title="Effective Call per Cabang",
-            color="Effective Call",
-            color_continuous_scale="Blues"
+        chart_bar(
+            compliance_sales.sort_values(
+                "Visit Compliance"
+            ).tail(20),
+            "Visit Compliance",
+            SN,
+            "Visit Compliance per Salesman (20 terendah)",
+            "visit_compliance_salesman"
         )
-
-        fig.update_traces(
-            texttemplate="%{text:.2f}%",
-            textposition="outside"
-        )
-
-        st.plotly_chart(fig, use_container_width=True, key="tab_effective_branch")
-
     else:
-        st.warning("Effective call per cabang belum dapat dihitung.")
+        st.info("Data Visit Compliance salesman belum tersedia.")
 
-    st.markdown("### Effective Call per Salesman")
+    st.divider()
+
+    st.markdown("### C. Effective Call per Cabang")
+
+    display_table(
+        effective_branch.sort_values(
+            "Effective Call"
+        )
+    )
+
+    chart_bar(
+        effective_branch.sort_values(
+            "Effective Call"
+        ),
+        "Effective Call",
+        BRANCH_NAME,
+        "Effective Call per Cabang",
+        "effective_branch"
+    )
+
+    st.markdown("### D. Effective Call per Salesman")
 
     if not effective_sales.empty:
-
-        st.dataframe(
-            effective_sales.sort_values("Effective Call"),
-            use_container_width=True,
-            hide_index=True
+        display_table(
+            effective_sales.sort_values(
+                "Effective Call"
+            )
         )
 
-        fig = px.bar(
-            effective_sales.sort_values("Effective Call"),
-            x="Effective Call",
-            y=sales_name_col,
-            orientation="h",
-            title="Effective Call per Salesman",
-            color="Effective Call",
-            color_continuous_scale="Teal"
+        chart_bar(
+            effective_sales.sort_values(
+                "Effective Call"
+            ).tail(20),
+            "Effective Call",
+            SALES_NAME,
+            "Effective Call per Salesman (20 terendah)",
+            "effective_salesman"
         )
-
-        st.plotly_chart(fig, use_container_width=True, key="tab_effective_salesman")
-
     else:
-        st.warning("Data effective call salesman tidak tersedia.")
+        st.info("Data Effective Call salesman belum tersedia.")
 
-    st.markdown("### Durasi Kunjungan")
+    st.divider()
 
-    duration = filtered_visit["Durasi Menit"].dropna()
+    st.markdown("### E. Durasi Kunjungan")
+
+    duration = filtered_visit[
+        "Durasi Menit"
+    ].dropna()
 
     d1, d2, d3 = st.columns(3)
 
@@ -1174,12 +1413,12 @@ with tabs[2]:
 
     d2.metric(
         "Durasi Minimum",
-        f"{duration.min():.0f} menit" if len(duration) else "-"
+        f"{duration.min():.2f} menit" if len(duration) else "-"
     )
 
     d3.metric(
         "Durasi Maksimum",
-        f"{duration.max():.0f} menit" if len(duration) else "-"
+        f"{duration.max():.2f} menit" if len(duration) else "-"
     )
 
     if len(duration):
@@ -1187,14 +1426,24 @@ with tabs[2]:
             duration,
             x=duration,
             nbins=25,
-            title="Distribusi Durasi Kunjungan"
+            title="Distribusi Durasi Kunjungan",
+            color_discrete_sequence=["#3769cc"]
         )
 
-        st.plotly_chart(fig, use_container_width=True, key="tab_visit_duration")
+        fig.update_layout(
+            template="plotly_white",
+            height=380
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True,
+            key="visit_duration_distribution"
+        )
 
 
 # =========================================================
-# TAB 3 - CABANG DAN SALESMAN
+# TAB 3 - BRANCH AND SALESMAN
 # =========================================================
 
 with tabs[3]:
@@ -1202,98 +1451,100 @@ with tabs[3]:
     st.subheader("3. Cabang dan Salesman yang Perlu Diperhatikan")
 
     st.markdown(
-        '<div class="note">Prioritas pemeriksaan ditentukan berdasarkan '
-        'tingkat kepatuhan kunjungan, effective call, serta konsistensi '
-        'pelaksanaan kunjungan.</div>',
+        '<div class="section-note">Prioritas evaluasi ditentukan '
+        'berdasarkan efektivitas kunjungan dan kepatuhan terhadap '
+        'rencana kunjungan.</div>',
         unsafe_allow_html=True
     )
 
-    st.markdown("### Cabang dengan Effective Call Terendah")
+    st.markdown("### A. Cabang dengan Effective Call Terendah")
 
-    if not effective_branch.empty:
+    lowest_branch = effective_branch.sort_values(
+        "Effective Call"
+    ).head(5)
 
-        lowest_branch = effective_branch.sort_values(
-            "Effective Call"
-        ).head(5)
+    display_table(lowest_branch)
 
-        st.dataframe(
-            lowest_branch,
-            use_container_width=True,
-            hide_index=True
-        )
-
+    if not lowest_branch.empty:
         worst = lowest_branch.iloc[0]
 
         st.markdown(
             f"""
-            <div class="warning">
-            Cabang dengan effective call terendah adalah
-            <b>{worst[branch_name_col]}</b>, dengan nilai
-            <b>{worst['Effective Call']:.2f}%</b>.
-            Artinya, proporsi kunjungan yang menghasilkan order
-            masih relatif rendah dan perlu dievaluasi.
+            <div class="warning-note">
+            <b>Prioritas evaluasi:</b> {worst[BRANCH_NAME]}.
+            Effective Call tercatat sebesar
+            {worst['Effective Call']:.2f}%,
+            berdasarkan {int(worst['Total_Visit']):,} kunjungan.
+            Cabang ini perlu diperiksa dari sisi kualitas kunjungan
+            dan konversi menjadi order.
             </div>
             """,
             unsafe_allow_html=True
         )
 
-    st.markdown("### Salesman dengan Effective Call Terendah")
+    st.markdown("### B. Salesman dengan Effective Call Terendah")
 
     if not effective_sales.empty:
-
         lowest_sales = effective_sales.sort_values(
             "Effective Call"
         ).head(10)
 
-        st.dataframe(
-            lowest_sales,
-            use_container_width=True,
-            hide_index=True
-        )
+        display_table(lowest_sales)
 
         st.write(
             "Salesman dengan effective call rendah perlu dievaluasi "
-            "dari sisi kualitas kunjungan, pemilihan pelanggan, "
-            "kemampuan menawarkan produk, dan tindak lanjut order."
+            "dari sisi kualitas interaksi, pemilihan customer, "
+            "penawaran produk, dan tindak lanjut order."
         )
 
-    st.markdown("### Cabang dengan Kepatuhan Kunjungan Terendah")
+    st.markdown("### C. Cabang dengan Visit Compliance Terendah")
 
     if not compliance_branch.empty:
-
         lowest_compliance = compliance_branch.sort_values(
             "Visit Compliance"
         ).head(5)
 
-        st.dataframe(
-            lowest_compliance,
-            use_container_width=True,
-            hide_index=True
+        display_table(lowest_compliance)
+
+    st.markdown("### D. Salesman dengan Visit Compliance Terendah")
+
+    if not compliance_sales.empty:
+        display_table(
+            compliance_sales.sort_values(
+                "Visit Compliance"
+            ).head(10)
         )
 
-    else:
-        st.info(
-            "Kepatuhan kunjungan tidak dapat ditampilkan karena "
-            "relasi rencana dan realisasi belum tersedia."
-        )
+    st.markdown("### E. Interpretasi untuk Manajemen")
+
+    st.write("""
+    Cabang dengan Effective Call rendah perlu dievaluasi karena
+    banyak kunjungan belum menghasilkan transaksi.
+
+    Cabang dengan Visit Compliance rendah perlu diperiksa karena
+    rencana kunjungan belum seluruhnya terealisasi.
+
+    Salesman dengan kedua indikator rendah perlu menjadi prioritas
+    coaching dan monitoring oleh supervisor.
+    """)
 
 
 # =========================================================
-# TAB 4 - FRAUD DAN ANOMALI
+# TAB 4 - FRAUD AND ANOMALIES
 # =========================================================
 
 with tabs[4]:
 
-    st.subheader("4. Pemeriksaan Indikasi Kecurangan atau Pelanggaran")
+    st.subheader("4. Indikasi Kecurangan dan Pelanggaran")
 
     st.markdown(
-        '<div class="warning">Anomali merupakan indikator untuk '
-        'pemeriksaan lebih lanjut, bukan bukti final bahwa telah '
-        'terjadi kecurangan.</div>',
+        '<div class="warning-note">Anomali merupakan indikasi '
+        'yang perlu diverifikasi lebih lanjut. Anomali tidak otomatis '
+        'membuktikan adanya kecurangan.</div>',
         unsafe_allow_html=True
     )
 
-    a1, a2, a3 = st.columns(3)
+    a1, a2, a3, a4 = st.columns(4)
 
     a1.metric(
         "Clock Out Kosong",
@@ -1301,7 +1552,7 @@ with tabs[4]:
     )
 
     a2.metric(
-        "Kunjungan < 10 Menit",
+        "Durasi < 10 Menit",
         f"{len(short_visit):,}"
     )
 
@@ -1310,88 +1561,111 @@ with tabs[4]:
         f"{len(gps_anomaly):,}"
     )
 
-    st.markdown("### A. Kunjungan dengan Durasi Sangat Singkat")
+    a4.metric(
+        "Diskon Melebihi Batas",
+        f"{len(discount_anomaly):,}"
+    )
+
+    st.markdown("### A. Kunjungan dengan Durasi Kurang dari 10 Menit")
 
     if not short_visit.empty:
         cols = [
-            c for c in [VI, VS, VC, VIN, VOUT, "Durasi Menit"]
+            c for c in [
+                VI, VS, VC, VIN, VOUT,
+                "Durasi Menit",
+                BRANCH_NAME,
+                SALES_NAME
+            ]
             if c and c in short_visit.columns
         ]
 
-        st.dataframe(
-            short_visit[cols],
-            use_container_width=True,
-            hide_index=True
+        display_table(
+            short_visit[cols].sort_values(
+                "Durasi Menit"
+            )
         )
     else:
         st.info("Tidak ditemukan kunjungan di bawah 10 menit.")
 
     st.markdown("### B. Kunjungan Tanpa Clock Out")
 
-    if VOUT:
-        missing_out = visit[
-            visit[VOUT].isna()
-        ]
-
+    if not missing_out.empty:
         cols = [
-            c for c in [VI, VS, VC, VIN, VOUT]
+            c for c in [
+                VI, VS, VC, VIN, VOUT
+            ]
             if c and c in missing_out.columns
         ]
 
-        st.dataframe(
-            missing_out[cols],
-            use_container_width=True,
-            hide_index=True
-        )
+        display_table(missing_out[cols])
+    else:
+        st.success("Tidak ditemukan Clock Out kosong.")
 
     st.markdown("### C. Anomali GPS")
 
-    if not gps_anomaly.empty:
-        cols = [
-            c for c in [VI, VS, VC, gps_distance_col]
-            if c and c in gps_anomaly.columns
-        ]
+    if GPS_DISTANCE:
+        if not gps_anomaly.empty:
+            cols = [
+                c for c in [
+                    VI, VS, VC,
+                    GPS_DISTANCE,
+                    BRANCH_NAME
+                ]
+                if c and c in gps_anomaly.columns
+            ]
 
-        st.dataframe(
-            gps_anomaly[cols],
-            use_container_width=True,
-            hide_index=True
-        )
+            display_table(
+                gps_anomaly[cols].sort_values(
+                    "GPS Analisis",
+                    ascending=False
+                )
+            )
+        else:
+            st.info(
+                "Tidak ditemukan jarak GPS di atas 1.000 meter."
+            )
     else:
-        st.info(
-            "Kolom jarak GPS tidak ditemukan atau tidak ada "
-            "data yang memenuhi kriteria lebih dari 1 km."
+        st.warning(
+            "Kolom jarak GPS belum teridentifikasi. "
+            "Pemeriksaan GPS belum dapat disimpulkan."
         )
 
     st.markdown("### D. Pemeriksaan Diskon")
 
-    if not discount_anomaly.empty:
+    if not discount_review.empty:
         st.write(
-            f"Ditemukan {len(discount_anomaly):,} baris detail "
-            "order yang memiliki nilai diskon lebih dari nol. "
-            "Perlu dibandingkan dengan kebijakan diskon customer."
+            f"Ditemukan {len(discount_review):,} baris detail "
+            "order dengan diskon positif. Data ini perlu diperiksa "
+            "terhadap kebijakan diskon."
         )
 
-        st.dataframe(
-            discount_anomaly.head(100),
-            use_container_width=True,
-            hide_index=True
-        )
+        display_table(discount_review.head(100))
+
     else:
+        st.info("Tidak ditemukan diskon positif.")
+
+    if not discount_anomaly.empty:
+        st.error(
+            f"Ditemukan {len(discount_anomaly):,} baris diskon "
+            "yang melebihi batas diskon yang tersedia pada dataset."
+        )
+        display_table(discount_anomaly.head(100))
+    elif not DISCOUNT_LIMIT:
         st.info(
-            "Tidak ditemukan data diskon positif atau kolom diskon "
-            "belum teridentifikasi."
+            "Batas diskon tidak tersedia pada dataset. "
+            "Karena itu, pelanggaran batas diskon belum bisa "
+            "dipastikan secara kuantitatif."
         )
 
-    st.markdown("### Kesimpulan Pemeriksaan")
+    st.markdown("### Kesimpulan Anomali")
 
     st.write("""
-    Indikasi yang perlu ditindaklanjuti meliputi kunjungan berdurasi
-    sangat singkat, Clock Out kosong, perbedaan lokasi GPS, dan
-    pemberian diskon yang perlu dibandingkan dengan kebijakan.
+    Temuan yang perlu ditindaklanjuti meliputi kunjungan terlalu
+    singkat, Clock Out kosong, jarak GPS tidak wajar, serta
+    transaksi dengan diskon yang perlu diverifikasi.
 
-    Pemeriksaan lanjutan sebaiknya dilakukan dengan mencocokkan
-    catatan GPS, bukti transaksi, waktu kunjungan, serta persetujuan
+    Pemeriksaan lanjutan dapat dilakukan dengan mencocokkan
+    bukti kunjungan, lokasi GPS, waktu transaksi, dan persetujuan
     diskon dari pihak berwenang.
     """)
 
@@ -1405,30 +1679,31 @@ with tabs[5]:
     st.subheader("5. Analisis Risiko Kredit Customer")
 
     st.markdown(
-        '<div class="note">Risiko kredit diperiksa dengan '
-        'membandingkan estimasi saldo piutang setelah transaksi '
-        'dengan kredit limit masing-masing customer.</div>',
+        '<div class="section-note">Analisis membandingkan '
+        'estimasi saldo piutang setelah penambahan nilai order '
+        'dengan kredit limit customer.</div>',
         unsafe_allow_html=True
     )
 
-    risky = credit[
-        credit["Melebihi Limit"] == True
-    ].copy()
+    cr1, cr2, cr3, cr4 = st.columns(4)
 
-    c1, c2, c3 = st.columns(3)
-
-    c1.metric(
-        "Customer Melebihi Limit",
+    cr1.metric(
+        "Customer Berisiko",
         f"{len(risky):,}"
     )
 
-    c2.metric(
+    cr2.metric(
         "Total Customer",
         f"{len(credit):,}"
     )
 
-    c3.metric(
-        "Total Order Customer Berisiko",
+    cr3.metric(
+        "Total Kelebihan Limit",
+        money(risky["Kelebihan Limit"].sum())
+    )
+
+    cr4.metric(
+        "Nilai Order Customer Berisiko",
         money(risky["Nilai Order Analisis"].sum())
     )
 
@@ -1445,141 +1720,208 @@ with tabs[5]:
                 "Limit Analisis",
                 "Saldo Awal Analisis",
                 "Nilai Order Analisis",
-                "Estimasi Saldo Setelah Order"
+                "Estimasi Saldo Setelah Order",
+                "Kelebihan Limit"
             ]
             if c and c in risky.columns
         ]
 
-        st.dataframe(
-            risky[display_cols].sort_values(
-                "Estimasi Saldo Setelah Order",
-                ascending=False
-            ),
-            use_container_width=True,
-            hide_index=True
+        display_table(
+            risky[display_cols],
+            height=500
         )
 
         st.markdown(
-            '<div class="warning">Customer yang telah melebihi '
-            'kredit limit perlu diprioritaskan untuk pemeriksaan '
-            'piutang dan evaluasi pemberian order berikutnya.</div>',
+            '<div class="warning-note">Customer dengan '
+            'kelebihan limit terbesar perlu diprioritaskan '
+            'untuk pemeriksaan piutang dan evaluasi order berikutnya.'
+            '</div>',
             unsafe_allow_html=True
         )
 
+        top_risk = risky.head(10)
+
+        if CN:
+            fig = px.bar(
+                top_risk.sort_values("Kelebihan Limit"),
+                x="Kelebihan Limit",
+                y=CN,
+                orientation="h",
+                title="10 Customer dengan Kelebihan Limit Terbesar",
+                color="Kelebihan Limit",
+                color_continuous_scale="Reds"
+            )
+
+            fig.update_layout(
+                template="plotly_white",
+                height=450
+            )
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True,
+                key="credit_top_risk"
+            )
+
     else:
         st.success(
-            "Tidak ditemukan customer yang melebihi kredit limit "
-            "berdasarkan estimasi saldo yang dihitung."
+            "Tidak ditemukan customer yang melebihi limit "
+            "berdasarkan estimasi yang dihitung."
         )
 
     st.markdown("### Rekomendasi Pengendalian Kredit")
 
     st.write("""
-    1. Membatasi transaksi baru apabila saldo telah melewati kredit limit.
-    2. Melakukan pemantauan umur piutang dan histori pembayaran.
-    3. Memerlukan persetujuan manajemen untuk transaksi yang
-       melampaui batas kredit.
+    1. Prioritaskan penagihan kepada customer dengan kelebihan
+       limit terbesar.
+    2. Terapkan notifikasi ketika estimasi saldo mendekati
+       atau melewati kredit limit.
+    3. Lakukan evaluasi sebelum menyetujui order baru
+       untuk customer berisiko.
     """)
+
+    st.caption(
+        "Catatan: estimasi saldo setelah order dihitung dari "
+        "saldo piutang awal ditambah nilai order selama periode "
+        "dataset. Angka ini bukan saldo piutang aktual akhir "
+        "apabila pembayaran selama periode belum diperhitungkan."
+    )
 
 
 # =========================================================
-# TAB 6 - REKOMENDASI MANAJEMEN
+# TAB 6 - MANAGEMENT RECOMMENDATIONS
 # =========================================================
 
 with tabs[6]:
 
     st.subheader("6. Rekomendasi untuk Manajemen")
 
+    st.markdown(
+        '<div class="section-note">Rekomendasi disusun berdasarkan '
+        'temuan kinerja penjualan, operasional, dan risiko kredit.</div>',
+        unsafe_allow_html=True
+    )
+
     st.markdown("### Rekomendasi 1 — Evaluasi Produktivitas Sales")
 
     st.write("""
-    Manajemen perlu mengevaluasi cabang dan salesman dengan
-    effective call serta visit compliance yang rendah.
+    Melakukan evaluasi rutin terhadap cabang dan salesman
+    dengan Visit Compliance dan Effective Call rendah.
 
-    Evaluasi dapat dilakukan dengan membandingkan target dan
-    realisasi kunjungan, kualitas interaksi dengan customer,
-    serta jumlah kunjungan yang menghasilkan order.
+    Supervisor dapat menggunakan kedua indikator tersebut
+    untuk menentukan prioritas coaching, memperbaiki rencana
+    kunjungan, dan meningkatkan konversi kunjungan menjadi order.
     """)
 
     st.markdown("### Rekomendasi 2 — Penguatan Pengawasan Operasional")
 
     st.write("""
-    Terapkan validasi GPS, kewajiban Clock In dan Clock Out,
-    serta pemeriksaan kunjungan dengan durasi tidak wajar.
+    Memperkuat validasi aktivitas kunjungan melalui Clock In,
+    Clock Out, durasi kunjungan, dan lokasi GPS.
 
-    Data anomali dapat dimasukkan ke laporan monitoring agar
-    supervisor dapat melakukan verifikasi secara berkala.
+    Setiap anomali perlu masuk ke daftar monitoring supervisor
+    agar dapat diverifikasi berdasarkan bukti operasional.
     """)
 
     st.markdown("### Rekomendasi 3 — Pengendalian Risiko Kredit")
 
     st.write("""
-    Integrasikan informasi kredit limit, saldo piutang, dan
-    transaksi customer agar sistem dapat memberikan peringatan
-    sebelum transaksi melewati batas kredit.
+    Mengintegrasikan informasi kredit limit, saldo piutang,
+    transaksi order, dan pembayaran customer.
+
+    Sistem perlu memberikan peringatan sebelum transaksi
+    melewati batas kredit dan memprioritaskan penagihan
+    kepada customer dengan eksposur tertinggi.
     """)
 
     st.divider()
 
-    st.markdown("### Strategi Pengolahan Data hingga 100 Juta Baris")
+    st.markdown("### Strategi Jika Data Mencapai 100 Juta Baris")
 
-    scale_data = [
+    scale_data = pd.DataFrame([
         {
             "Tahapan": "Database",
             "Teknologi": "PostgreSQL / BigQuery",
-            "Tujuan": "Menghindari ketergantungan pada file Excel."
+            "Pendekatan": "Memindahkan penyimpanan dari Excel ke database."
         },
         {
             "Tahapan": "ETL / ELT",
             "Teknologi": "Python / Airflow",
-            "Tujuan": "Mengotomatisasi proses pengambilan dan pembersihan data."
+            "Pendekatan": "Mengotomatisasi proses pengambilan dan pembersihan."
         },
         {
             "Tahapan": "Data Processing",
             "Teknologi": "SQL / Spark",
-            "Tujuan": "Mengolah data besar secara efisien."
+            "Pendekatan": "Melakukan transformasi dan agregasi di sisi database."
+        },
+        {
+            "Tahapan": "Optimization",
+            "Teknologi": "Indexing / Partitioning",
+            "Pendekatan": "Mempercepat pencarian dan pengambilan data."
         },
         {
             "Tahapan": "Data Warehouse",
             "Teknologi": "BigQuery / Data Warehouse",
-            "Tujuan": "Menyimpan data terstruktur untuk analisis."
+            "Pendekatan": "Menyediakan data terstruktur untuk analisis."
         },
         {
             "Tahapan": "Dashboard",
             "Teknologi": "Power BI / Streamlit",
-            "Tujuan": "Menyajikan KPI dan laporan manajemen."
+            "Pendekatan": "Menampilkan data agregat sesuai kebutuhan manajemen."
         }
-    ]
+    ])
 
-    st.dataframe(
-        pd.DataFrame(scale_data),
-        use_container_width=True,
-        hide_index=True
-    )
+    display_table(scale_data)
+
+    st.markdown("### Penjelasan Pendekatan")
 
     st.write("""
     Jika volume data mencapai 100 juta baris, saya tidak akan
-    memproses seluruh data menggunakan Excel atau memuat semuanya
-    ke memori aplikasi.
+    memproses seluruh data melalui Excel atau memuat semua
+    data ke memori aplikasi.
 
-    Saya akan memindahkan penyimpanan ke database atau data
-    warehouse, melakukan transformasi menggunakan SQL atau Spark,
-    menerapkan indexing dan partitioning, serta membuat tabel
-    agregasi untuk kebutuhan dashboard.
+    Data akan disimpan di database atau data warehouse.
+    Proses pembersihan dan agregasi dilakukan menggunakan SQL
+    atau Spark sesuai kebutuhan.
 
-    Dashboard cukup mengambil data yang sudah difilter atau
-    diagregasi sesuai kebutuhan sehingga proses analisis lebih cepat
-    dan penggunaan memori lebih efisien.
+    Indexing dan partitioning digunakan untuk meningkatkan
+    efisiensi pencarian data. Dashboard kemudian mengambil
+    data yang telah difilter atau diagregasi sehingga
+    penggunaan memori lebih efisien dan visualisasi lebih cepat.
     """)
+
+    st.divider()
+
+    st.markdown("### Ringkasan Prioritas Manajemen")
+
+    priorities = pd.DataFrame([
+        {
+            "Prioritas": "Sales Performance",
+            "Fokus": "Visit Compliance dan Effective Call",
+            "Tindakan": "Evaluasi dan coaching salesman"
+        },
+        {
+            "Prioritas": "Operational Control",
+            "Fokus": "Clock Out, GPS, dan durasi kunjungan",
+            "Tindakan": "Verifikasi anomali operasional"
+        },
+        {
+            "Prioritas": "Credit Risk",
+            "Fokus": "Kelebihan kredit limit",
+            "Tindakan": "Prioritas penagihan dan kontrol order"
+        }
+    ])
+
+    display_table(priorities)
 
 
 # =========================================================
-# 20. FOOTER
+# 17. FOOTER
 # =========================================================
 
 st.divider()
 
 st.caption(
     "Fuboru Business Performance Analytics | "
-    "Data analysis dashboard for management decision support"
+    "Sales Performance • Operational Monitoring • Credit Risk"
 )
