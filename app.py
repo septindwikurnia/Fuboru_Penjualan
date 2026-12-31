@@ -42,34 +42,43 @@ st.markdown("""
 html, body, [class*="css"] {
     font-family: 'DM Sans', sans-serif;
 }
+/* =========================================
+   FIX WARNA TEKS NAVIGASI TAB STREAMLIT
+========================================= */
 
-/* WARNA TEKS TAB MENJADI HITAM */
-.stTabs [data-baseweb="tab-list"] button,
-.stTabs [data-baseweb="tab-list"] button *,
-.stTabs [data-baseweb="tab-list"] [role="tab"],
-.stTabs [data-baseweb="tab-list"] [role="tab"] * {
+/* Semua tombol tab */
+div[data-testid="stTabs"] [role="tab"] {
     color: #000000 !important;
-    -webkit-text-fill-color: #000000 !important;
     opacity: 1 !important;
-}
-
-/* Background tab */
-.stTabs [data-baseweb="tab-list"] button {
+    filter: none !important;
     background-color: #E8EDF5 !important;
 }
 
-/* Tab yang sedang aktif */
-.stTabs [data-baseweb="tab-list"] button[aria-selected="true"] {
-    background-color: #DCE8FF !important;
+/* Semua elemen teks di dalam tombol tab */
+div[data-testid="stTabs"] [role="tab"] *,
+div[data-testid="stTabs"] [role="tab"] p,
+div[data-testid="stTabs"] [role="tab"] span,
+div[data-testid="stTabs"] [role="tab"] div {
     color: #000000 !important;
+    -webkit-text-fill-color: #000000 !important;
+    opacity: 1 !important;
+    filter: none !important;
+}
+
+/* Tab aktif */
+div[data-testid="stTabs"] [role="tab"][aria-selected="true"] {
+    color: #000000 !important;
+    background-color: #DCE8FF !important;
     font-weight: 700 !important;
 }
 
 /* Teks tab aktif */
-.stTabs [data-baseweb="tab-list"] button[aria-selected="true"] * {
+div[data-testid="stTabs"] [role="tab"][aria-selected="true"] *,
+div[data-testid="stTabs"] [role="tab"][aria-selected="true"] p {
     color: #000000 !important;
     -webkit-text-fill-color: #000000 !important;
     font-weight: 700 !important;
+    opacity: 1 !important;
 }
 
 .stApp {
