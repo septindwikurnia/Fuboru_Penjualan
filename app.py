@@ -146,6 +146,21 @@ h1, h2, h3 {
 hr {
     border-color: #e4eaf3;
 }
+
+/* Warna tulisan navigasi tab */
+.stTabs button[data-baseweb="tab"] {
+    color: #333333 !important;
+}
+
+.stTabs button[data-baseweb="tab"] p {
+    color: #333333 !important;
+}
+
+/* Tab yang sedang dipilih */
+.stTabs button[data-baseweb="tab"][aria-selected="true"] p {
+    color: #2563EB !important;
+    font-weight: 700 !important;
+}
 </style>
 """, unsafe_allow_html=True)
 
