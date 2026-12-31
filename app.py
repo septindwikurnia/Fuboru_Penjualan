@@ -205,6 +205,9 @@ div[data-testid="stVerticalBlock"] {gap: .55rem;}
 div[data-testid="stPlotlyChart"] {padding: 2px; border-radius: 6px;}
 h3 {font-size: 16px !important; padding: .3rem 0 !important;}
 h4 {font-size: 14px !important;}
+/* teks widget di area utama tetap gelap walau browser bertema gelap */
+.block-container div[data-testid="stRadio"] label p,
+.block-container [data-testid="stWidgetLabel"] p {color: #172033 !important; opacity: 1 !important;}
 </style>""", unsafe_allow_html=True)
 
 
