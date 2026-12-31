@@ -276,10 +276,12 @@ def unique_count(df, col):
 
 
 def display_table(df, height=380):
+    if not st.session_state.get("show_tables"):
+        return
     if df is None or df.empty:
         st.info("Belum ada data untuk ditampilkan.")
     else:
-        st.expander(f"Lihat data detail ({len(df):,} baris)").dataframe(
+        st.dataframe(
             df,
             use_container_width=True,
             hide_index=True,
@@ -371,6 +373,7 @@ pool = salesman if selected_branch == "Semua Cabang" else salesman[salesman["Kod
 names = dict(zip(pool["Kode Sales"], pool["Kode Sales"] + " " + pool["Nama Sales"]))
 picked = st.sidebar.multiselect("Filter Salesman", list(names), format_func=names.get, placeholder="Semua salesman")
 ids = picked or list(names)
+st.sidebar.toggle("Tampilkan tabel data", key="show_tables")
 salesman, customer, plan, visit, orders, detail = [
     t[t["Kode Sales"].isin(ids)].copy() for t in (salesman, customer, plan, visit, orders, detail)]
 
@@ -1288,124 +1291,32 @@ with tabs[3]:
 # =========================================================
 
 with tabs[4]:
+    st.markdown("### Indikasi kecurangan dan pelanggaran")
+    st.caption("Indikasi berdasarkan data, masih perlu verifikasi lapangan.")
+    m = st.columns(4)
+    m[0].metric("GPS lebih dari 1 km", f"{len(gps_anomaly):,}")
+    m[1].metric("Kunjungan < 10 menit", f"{len(short_visit):,}")
+    m[2].metric("Diskon di atas standar", f"Rp{discount_anomaly['Kelebihan Diskon (Rp)'].sum() / 1e6:,.1f} jt")
+    m[3].metric("Tanpa Clock Out", f"{missing_clockout:,}")
 
-    st.subheader("Indikasi kecurangan dan pelanggaran")
+    sig["Tanpa Clock Out"] = missing_out.groupby(VS).size()
+    sig["Tanpa Clock Out"] = sig["Tanpa Clock Out"].fillna(0)
+    for pair in [[("Kasus GPS", "A. Check-in jauh dari toko"), ("Kunjungan singkat", "B. Kunjungan sangat singkat")],
+                 [("Kelebihan diskon (Rp)", "C. Kelebihan diskon (Rp)"), ("Tanpa Clock Out", "D. Tanpa Clock Out")]]:
+        for col, (field, title) in zip(st.columns(2), pair):
+            with col:
+                chart_bar(sig[sig[field] > 0].nlargest(8, field).sort_values(field), field, "Nama Sales",
+                          title, "risk_" + field, "#c0392b", 280)
 
-    st.markdown(
-        '<div class="warning-note">Anomali merupakan indikasi '
-        'yang perlu diverifikasi lebih lanjut. Anomali tidak otomatis '
-        'membuktikan adanya kecurangan.</div>',
-        unsafe_allow_html=True
-    )
-
-    a1, a2, a3, a4 = st.columns(4)
-
-    a1.metric(
-        "Clock Out Kosong",
-        f"{missing_clockout:,}"
-    )
-
-    a2.metric(
-        "Durasi < 10 Menit",
-        f"{len(short_visit):,}"
-    )
-
-    a3.metric(
-        "GPS > 1 KM",
-        f"{len(gps_anomaly):,}"
-    )
-
-    a4.metric(
-        "Diskon Melebihi Batas",
-        f"{len(discount_anomaly):,}"
-    )
-
-    st.markdown("### A. Kunjungan dengan Durasi Kurang dari 10 Menit")
-
-    if not short_visit.empty:
-        cols = [
-            c for c in [
-                VI, VS, VC, VIN, VOUT,
-                "Durasi Menit",
-                BRANCH_NAME,
-                SALES_NAME
-            ]
-            if c and c in short_visit.columns
-        ]
-
-        display_table(
-            short_visit[cols].sort_values(
-                "Durasi Menit"
-            )
-        )
-    else:
-        st.info("Tidak ditemukan kunjungan di bawah 10 menit.")
-
-    st.markdown("### B. Kunjungan Tanpa Clock Out")
-
-    if not missing_out.empty:
-        cols = [
-            c for c in [
-                VI, VS, VC, VIN, VOUT
-            ]
-            if c and c in missing_out.columns
-        ]
-
-        display_table(missing_out[cols])
-    else:
-        st.success("Tidak ditemukan Clock Out kosong.")
-
-    st.markdown("### C. Anomali GPS")
-
-    if GPS_DISTANCE:
-        if not gps_anomaly.empty:
-            cols = [
-                c for c in [
-                    VI, VS, VC,
-                    GPS_DISTANCE,
-                    BRANCH_NAME
-                ]
-                if c and c in gps_anomaly.columns
-            ]
-
-            display_table(
-                gps_anomaly[cols].sort_values(
-                    GPS_DISTANCE,
-                    ascending=False
-                )
-            )
-        else:
-            st.info(
-                "Tidak ditemukan jarak GPS di atas 1.000 meter."
-            )
-    else:
-        st.warning(
-            "Kolom jarak GPS belum teridentifikasi. "
-            "Pemeriksaan GPS belum dapat disimpulkan."
-        )
-
-    st.markdown("### D. Diskon di Atas Standar Customer")
-    st.write(f"{len(discount_anomaly):,} baris, nilai kelebihan "
-             f"{money(discount_anomaly['Kelebihan Diskon (Rp)'].sum())}.")
-    display_table(discount_anomaly[["Kode Order", "Kode Sales", "Kode Customer", "Nama Barang",
-                                    "Disc", "Disc Standar", "Kelebihan Diskon (Rp)"]])
-
-    st.markdown("### E. Salesman dengan Kasus Terbanyak")
-    for col in ["Kasus GPS", "Kunjungan singkat", "Kelebihan diskon (Rp)"]:
-        chart_bar(sig[sig[col] > 0].nlargest(5, col).reset_index().sort_values(col),
-                  col, "Kode Sales", col, "top_" + col)
-
-    st.markdown("### Kesimpulan Anomali")
-
-    st.write("""
-    Temuan yang perlu ditindaklanjuti meliputi kunjungan terlalu
-    singkat, Clock Out kosong, jarak GPS tidak wajar, serta
-    transaksi dengan diskon yang perlu diverifikasi.
-
-    Pemeriksaan lanjutan dapat dilakukan dengan mencocokkan
-    bukti kunjungan, lokasi GPS, waktu transaksi, dan persetujuan
-    diskon dari pihak berwenang.
-    """)
+    st.markdown("#### Bukti transaksi")
+    kind = st.radio("Jenis bukti", ["GPS", "Kunjungan singkat", "Diskon", "Tanpa Clock Out"],
+                    horizontal=True, label_visibility="collapsed")
+    base = [VI, "Tanggal", VS, VC, VIN, VOUT]
+    proof = {"GPS": gps_anomaly.sort_values("GPS Analisis", ascending=False)[base + ["GPS Analisis"]].rename(columns={"GPS Analisis": "Jarak (m)"}),
+             "Kunjungan singkat": short_visit.sort_values("Durasi Menit")[base + ["Durasi Menit"]],
+             "Diskon": discount_anomaly[["Kode Order", "Kode Sales", "Kode Customer", "Nama Barang", "Disc", "Disc Standar", "Kelebihan Diskon (Rp)"]],
+             "Tanpa Clock Out": missing_out[base]}[kind]
+    st.dataframe(proof, use_container_width=True, hide_index=True, height=260)
 
 
 # =========================================================
@@ -1413,118 +1324,26 @@ with tabs[4]:
 # =========================================================
 
 with tabs[5]:
-
-    st.subheader("Risiko piutang customer")
-
-    st.markdown(
-        '<div class="section-note">Analisis membandingkan '
-        'saldo piutang (saldo awal + order - penagihan) '
-        'dengan kredit limit customer.</div>',
-        unsafe_allow_html=True
-    )
-
-    cr1, cr2, cr3, cr4 = st.columns(4)
-
-    cr1.metric(
-        "Customer Berisiko",
-        f"{len(risky):,}"
-    )
-
-    cr2.metric(
-        "Total Customer",
-        f"{len(credit):,}"
-    )
-
-    cr3.metric(
-        "Total Kelebihan Limit",
-        money(risky["Kelebihan Limit"].sum())
-    )
-
-    cr4.metric(
-        "Nilai Order Customer Berisiko",
-        money(risky["Nilai Order Analisis"].sum())
-    )
-
-    st.markdown("### Daftar Customer Berisiko")
-
-    if not risky.empty:
-
-        display_cols = [
-            c for c in [
-                CC,
-                CN,
-                LIMIT,
-                BALANCE,
-                "Limit Analisis",
-                "Saldo Awal Analisis",
-                "Nilai Order Analisis",
-                "Penagihan",
-                "Estimasi Saldo Setelah Order",
-                "Kelebihan Limit"
-            ]
-            if c and c in risky.columns
-        ]
-
-        display_table(
-            risky[display_cols],
-            height=500
-        )
-
-        st.markdown(
-            '<div class="warning-note">Customer dengan '
-            'kelebihan limit terbesar perlu diprioritaskan '
-            'untuk pemeriksaan piutang dan evaluasi order berikutnya.'
-            '</div>',
-            unsafe_allow_html=True
-        )
-
-        top_risk = risky.head(10)
-
-        if CN:
-            fig = px.bar(
-                top_risk.sort_values("Kelebihan Limit"),
-                x="Kelebihan Limit",
-                y=CN,
-                orientation="h",
-                title="10 Customer dengan Kelebihan Limit Terbesar",
-                color="Kelebihan Limit",
-                color_continuous_scale="Reds"
-            )
-
-            fig.update_layout(
-                template="plotly_white",
-                height=450
-            )
-
-            st.plotly_chart(
-                fig,
-                use_container_width=True,
-                key="credit_top_risk"
-            )
-
-    else:
-        st.success(
-            "Tidak ditemukan customer yang melebihi limit "
-            "berdasarkan estimasi yang dihitung."
-        )
-
-    st.markdown("### Rekomendasi Pengendalian Kredit")
-
-    st.write("""
-    1. Prioritaskan penagihan kepada customer dengan kelebihan
-       limit terbesar.
-    2. Terapkan notifikasi ketika estimasi saldo mendekati
-       atau melewati kredit limit.
-    3. Lakukan evaluasi sebelum menyetujui order baru
-       untuk customer berisiko.
-    """)
-
-    st.caption(
-        "Catatan: estimasi saldo setelah order dihitung dari "
-        "saldo piutang awal + order - penagihan selama periode "
-        "dataset. Angka ini estimasi karena umur faktur "
-        "tidak tersedia."
-    )
+    st.markdown("### Risiko piutang customer")
+    st.caption("Saldo = saldo awal + order - penagihan. Berisiko jika saldo melewati kredit limit.")
+    m = st.columns(4)
+    m[0].metric("Customer lewat limit", f"{len(risky):,}")
+    m[1].metric("Total kelebihan limit", f"Rp{risky['Kelebihan Limit'].sum() / 1e6:,.1f} jt")
+    m[2].metric("Saldo customer berisiko", f"Rp{risky['Estimasi Saldo Setelah Order'].sum() / 1e9:,.2f} M")
+    m[3].metric("Tanpa penagihan sama sekali", int((risky["Penagihan"] == 0).sum()))
+    a, b = st.columns(2)
+    with a:
+        chart_bar(risky.head(10).sort_values("Kelebihan Limit"), "Kelebihan Limit", CN,
+                  "10 kelebihan limit terbesar (Rp)", "risk_cust", "#c0392b", 320)
+    with b:
+        by_cab = risky.merge(branch[["Kode Cabang", "Nama Cabang"]], on="Kode Cabang")
+        by_cab = by_cab.groupby("Nama Cabang", as_index=False)["Kelebihan Limit"].sum()
+        chart_bar(by_cab.sort_values("Kelebihan Limit"), "Kelebihan Limit", "Nama Cabang",
+                  "Kelebihan limit per cabang (Rp)", "risk_cab", "#d98214", 320)
+    st.markdown("#### Daftar customer berisiko")
+    st.dataframe(risky[[CC, CN, "Kode Sales", LIMIT, BALANCE, "Nilai Order Analisis", "Penagihan",
+                        "Estimasi Saldo Setelah Order", "Kelebihan Limit"]],
+                 use_container_width=True, hide_index=True, height=260)
 
 
 # =========================================================
