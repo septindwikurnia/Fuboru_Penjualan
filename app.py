@@ -279,8 +279,6 @@ def unique_count(df, col):
 
 
 def display_table(df, height=380):
-    if not st.session_state.get("show_tables"):
-        return
     if df is None or df.empty:
         st.info("Belum ada data untuk ditampilkan.")
     else:
@@ -376,7 +374,6 @@ pool = salesman if selected_branch == "Semua Cabang" else salesman[salesman["Kod
 names = dict(zip(pool["Kode Sales"], pool["Kode Sales"] + " " + pool["Nama Sales"]))
 picked = st.sidebar.multiselect("Filter Salesman", list(names), format_func=names.get, placeholder="Semua salesman")
 ids = picked or list(names)
-st.sidebar.toggle("Tampilkan tabel data", key="show_tables")
 salesman, customer, plan, visit, orders, detail = [
     t[t["Kode Sales"].isin(ids)].copy() for t in (salesman, customer, plan, visit, orders, detail)]
 
@@ -1127,43 +1124,8 @@ kpi[3].metric("Effective call", pct(effective_rate))
 kpi[4].metric("Customer lewat limit", f"{len(risky):,}")
 kpi[5].metric("Kelebihan limit", f"Rp{risky['Kelebihan Limit'].sum() / 1e6:,.0f} jt")
 
-t_sum, t_perf, t_risk, t_act, t_data = st.tabs(
-    ["Ringkasan", "Kinerja Sales", "Risiko & Kontrol", "Rekomendasi", "Kualitas Data"])
-perf_top, perf_detail = t_perf.container(), t_perf.container()
-tabs = [t_sum, t_data, perf_detail, perf_top, t_risk, t_risk, t_act]
-
-with tabs[0]:
-    a, b, c = st.columns(3)
-    with a:
-        chart_bar(compliance_branch.sort_values("Visit Compliance", ascending=False), "Visit Compliance", BN,
-                  "Kepatuhan kunjungan per cabang (%)", "ov_kp", height=300)
-    with b:
-        chart_bar(effective_branch.sort_values("Effective Call", ascending=False), "Effective Call", BRANCH_NAME,
-                  "Effective call per cabang (%)", "ov_ec", height=300)
-    with c:
-        weekly = orders_work.groupby(pd.Grouper(key="Tanggal", freq="W"))["Nilai Order Analisis"].sum().reset_index()
-        panel(px.area(weekly, x="Tanggal", y="Nilai Order Analisis", title="Penjualan per minggu"), "ov_trend")
-    a, b, c = st.columns(3)
-    with a:
-        fig = px.scatter(sig.reset_index(), x="Kepatuhan (%)", y="Effective Call (%)", hover_name="Nama Sales",
-                         title="Salesman: kepatuhan (datar) vs EC (tegak)")
-        fig.add_vline(x=80, line_dash="dot")
-        fig.add_hline(y=28, line_dash="dot")
-        panel(fig, "ov_scatter")
-    with b:
-        counts = pd.DataFrame({"Indikasi": ["GPS > 1 km", "Kunjungan < 10 mnt", "Diskon di atas standar", "Tanpa Clock Out"],
-                               "Kasus": [len(gps_anomaly), len(short_visit), len(discount_anomaly), missing_clockout]})
-        chart_bar(counts.sort_values("Kasus"), "Kasus", "Indikasi", "Indikasi pelanggaran", "ov_fraud", "#c0392b", 300)
-    with c:
-        chart_bar(risky.head(8).sort_values("Kelebihan Limit"), "Kelebihan Limit", CN,
-                  "Kelebihan limit terbesar (Rp)", "ov_credit", "#c0392b", 300)
-    st.markdown("#### Salesman prioritas")
-    top = sig[sig["Alasan"] != ""]
-    many = top.assign(Sinyal=top["Alasan"].str.count(",") + 1).nlargest(12, "Sinyal")
-    chart_bar(many.sort_values("Sinyal"), "Sinyal", "Nama Sales", "Jumlah sinyal masalah per salesman", "ov_sig", "#c0392b")
-    display_table(top.assign(n=top["Alasan"].str.count(",")).sort_values("n", ascending=False)
-                  .drop(columns="n").reset_index(), height=250)
-
+t_data, t_perf, t_risk, t_act = st.tabs(["Kualitas Data", "Kinerja Sales", "Risiko", "Rekomendasi"])
+tabs = [None, t_data, t_perf, None, t_risk, t_risk, t_act]
 
 # =========================================================
 # TAB 1 - DATA QUALITY
@@ -1185,14 +1147,9 @@ with tabs[1]:
     q[3].metric("Key bermasalah", int(primary_df[["Duplikasi Key", "Key Kosong"]].to_numpy().sum()))
     q[4].metric("Kode tanpa pasangan", int(relationship_df["Kode Tidak Ditemukan"].sum()))
 
-    a, b = st.columns(2)
-    with a:
-        chart_bar(quality_df.sort_values("Jumlah Baris"), "Jumlah Baris", "Tabel", "Volume data per tabel",
-                  "dq_rows", height=300)
-    with b:
-        gaps = missing_df.assign(Kolom=missing_df["Kolom"] + " (" + missing_df["Persentase Kosong"].astype(str) + "%)")
-        chart_bar(gaps.sort_values("Jumlah Kosong"), "Jumlah Kosong", "Kolom", "Nilai kosong di Realisasi_Visit",
-                  "dq_gap", "#d98214", 300)
+    gaps = missing_df.assign(Kolom=missing_df["Kolom"] + " (" + missing_df["Persentase Kosong"].astype(str) + "%)")
+    chart_bar(gaps.sort_values("Jumlah Kosong"), "Jumlah Kosong", "Kolom", "Nilai kosong di Realisasi_Visit",
+              "dq_gap", "#d98214", 220)
 
     def status(title, problems):
         color, label = ("#1e7f4f", "Sesuai") if problems == 0 else ("#c0392b", f"{problems:,} masalah")
@@ -1218,75 +1175,28 @@ with tabs[2]:
     st.caption("Kepatuhan = rencana yang dikunjungi / total rencana. Effective call = kunjungan menghasilkan order / total kunjungan.")
     a, b = st.columns(2)
     with a:
-        st.markdown("### Kepatuhan per cabang")
-        chart_bar(compliance_branch.sort_values("Visit Compliance"), "Visit Compliance", BN, "Kepatuhan (%)", "p_kp")
-        display_table(compliance_branch.sort_values("Visit Compliance"), height=240)
-        st.markdown("### Kepatuhan per salesman")
-        display_table(compliance_sales.sort_values("Visit Compliance"), height=300)
-        chart_bar(compliance_sales.sort_values("Visit Compliance").head(20), "Visit Compliance", SN,
-                  "20 kepatuhan terendah", "visit_compliance_salesman")
+        chart_bar(compliance_branch.sort_values("Visit Compliance", ascending=False), "Visit Compliance", BN,
+                  "Kepatuhan per cabang (%)", "p_kp", height=300)
     with b:
-        st.markdown("### Effective call per cabang")
-        chart_bar(effective_branch.sort_values("Effective Call"), "Effective Call", BRANCH_NAME, "Effective call (%)", "p_ec")
-        display_table(effective_branch.sort_values("Effective Call"), height=240)
-        st.markdown("### Effective call per salesman")
-        display_table(effective_sales.sort_values("Effective Call"), height=300)
-        chart_bar(effective_sales.sort_values("Effective Call").head(20), "Effective Call", SALES_NAME,
-                  "20 effective call terendah", "effective_salesman")
-    duration = filtered_visit["Durasi Menit"].dropna()
-    panel(px.histogram(x=duration, nbins=30, title=f"Durasi kunjungan (rata-rata {duration.mean():.1f} menit)"),
-          "visit_duration_distribution", 260)
+        chart_bar(effective_branch.sort_values("Effective Call", ascending=False), "Effective Call", BRANCH_NAME,
+                  "Effective call per cabang (%)", "p_ec", height=300)
 
-
-# =========================================================
-# TAB 3 - BRANCH AND SALESMAN
-# =========================================================
-
-with tabs[3]:
-    cab_of = salesman.set_index("Kode Sales")["Kode Cabang"].map(branch.set_index("Kode Cabang")["Nama Cabang"])
-    board = sig.groupby(cab_of)[["Kasus GPS", "Kunjungan singkat", "Kelebihan diskon (Rp)",
-                                 "Customer lewat limit", "Kelebihan limit (Rp)"]].sum()
-    board.insert(0, "Effective Call (%)", effective_branch.set_index(BRANCH_NAME)["Effective Call"])
-    board.insert(0, "Kepatuhan (%)", compliance_branch.set_index(BN)["Visit Compliance"])
-    st.markdown("### Kartu skor cabang: kinerja, pelanggaran, dan piutang")
-    scale = (board - board.min()) / (board.max() - board.min()).replace(0, 1)
-    scale[["Kepatuhan (%)", "Effective Call (%)"]] = 1 - scale[["Kepatuhan (%)", "Effective Call (%)"]]
-    heat = px.imshow(scale, color_continuous_scale="Reds", aspect="auto")
-    heat.update_traces(text=board.map(lambda v: f"{v / 1e6:,.1f} jt" if v >= 1e6 else f"{v:,.1f}".removesuffix(".0")).values,
-                       texttemplate="%{text}", hovertemplate="%{y} | %{x}: %{text}<extra></extra>")
-    heat.update_layout(coloraxis_showscale=False)
-    panel(heat, "heat", 380)
-    st.caption("Makin merah, makin perlu diperhatikan dibanding cabang lain.")
-    display_table(board.round(1).rename_axis("Cabang").sort_values("Kepatuhan (%)").reset_index(), height=240)
-
-    st.markdown("### Profil salesman")
-    order = sig["Alasan"].str.len().sort_values(ascending=False).index
-    who = st.selectbox("Pilih salesman (yang paling banyak sinyal di atas)", order,
-                       format_func=lambda k: sig.at[k, "Nama Sales"])
-    row = sig.loc[who]
-    m = st.columns(6)
-    m[0].metric("Kepatuhan", pct(row["Kepatuhan (%)"]))
-    m[1].metric("Effective call", pct(row["Effective Call (%)"]))
-    m[2].metric("Kasus GPS", int(row["Kasus GPS"]))
-    m[3].metric("Kunjungan singkat", int(row["Kunjungan singkat"]))
-    m[4].metric("Kelebihan diskon", f"Rp{row['Kelebihan diskon (Rp)'] / 1e6:,.1f} jt")
-    m[5].metric("Customer lewat limit", int(row["Customer lewat limit"]))
-    st.caption(f"Sinyal: {row['Alasan'] or 'tidak ada yang melewati ambang'}")
+    low_kp = compliance_branch.loc[compliance_branch["Visit Compliance"].idxmin()]
+    low_ec = effective_branch.loc[effective_branch["Effective Call"].idxmin()]
     a, b = st.columns(2)
-    with a:
-        st.markdown("#### Kunjungan yang perlu dicek")
-        bad = visit_unique[(visit_unique[VS] == who) & ((visit_unique["GPS Analisis"] > 1000) | (visit_unique["Durasi Menit"] < 10))]
-        if len(bad):
-            panel(px.scatter(bad, x="Durasi Menit", y="GPS Analisis", hover_name=VI,
-                             title="Durasi (menit, datar) vs jarak dari toko (m, tegak)"), "prof_visit", 280)
-        display_table(bad[[VI, VC, "Durasi Menit", "GPS Analisis", "Effective"]].rename(columns={"GPS Analisis": "Jarak (m)"}).round(0), height=240)
-    with b:
-        st.markdown("#### Customer lewat limit")
-        mine = risky[risky["Kode Sales"] == who]
-        if len(mine):
-            chart_bar(mine.sort_values("Kelebihan Limit"), "Kelebihan Limit", CN, "Kelebihan limit (Rp)",
-                      "prof_credit", "#c0392b", 280)
-        display_table(risky[risky["Kode Sales"] == who][[CC, CN, "Estimasi Saldo Setelah Order", "Kelebihan Limit"]], height=240)
+    a.warning(f"**{low_kp[BN]}** kepatuhan terendah ({low_kp['Visit Compliance']:.1f}%): rencana kunjungan paling banyak terlewat.")
+    b.warning(f"**{low_ec[BRANCH_NAME]}** effective call terendah ({low_ec['Effective Call']:.1f}%): kunjungan paling jarang jadi order.")
+
+    cab_name = salesman.set_index("Kode Sales")["Kode Cabang"].map(branch.set_index("Kode Cabang")["Nama Cabang"])
+    all_sales = sig[["Nama Sales", "Kepatuhan (%)", "Effective Call (%)"]].copy()
+    all_sales.insert(1, "Cabang", cab_name)
+    st.markdown("### Kepatuhan dan effective call per salesman")
+    display_table(all_sales.round(1).sort_values("Kepatuhan (%)"), height=300)
+
+    st.markdown("### Salesman yang perlu diperhatikan dan alasannya")
+    flagged = sig[sig["Alasan"] != ""]
+    flagged = flagged.assign(Cabang=cab_name, n=flagged["Alasan"].str.count(",")).sort_values("n", ascending=False)
+    display_table(flagged[["Nama Sales", "Cabang", "Alasan"]], height=300)
 
 
 # =========================================================
