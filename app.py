@@ -1275,7 +1275,9 @@ with tabs[6]:
         card("1. Coaching sales berbasis data",
              "Coaching mingguan untuk salesman prioritas, perbaiki rute, dan latih menjawab alasan gagal order.")
         st.metric("Effective call sekarang", pct(effective_rate))
-        st.caption(f"Target usulan 3 bulan: {pct(effective_rate + 5)}")
+        ec = effective_sales.set_index(VS)
+        lifted = np.maximum(ec["Effective_Visit"], ec["Total_Visit"] * (ec["Effective Call"] / 100).median())
+        st.caption(f"Target: {pct(lifted.sum() / ec['Total_Visit'].sum() * 100)}, jika salesman di bawah median naik ke median.")
         why = visit_unique[visit_unique["Effective"] == 0]["Keterangan"].value_counts().rename_axis("Alasan").reset_index(name="Kunjungan")
         chart_bar(why.sort_values("Kunjungan"), "Kunjungan", "Alasan", "Mengapa kunjungan gagal order", "rec_why", height=300)
     with r2:
@@ -1283,14 +1285,16 @@ with tabs[6]:
              "Tandai check-in lebih dari 1 km, wajibkan Clock Out, dan minta persetujuan untuk diskon di atas standar.")
         cases = len(gps_anomaly) + len(short_visit)
         st.metric("Kasus GPS + kunjungan singkat", f"{cases:,}")
-        st.caption(f"Target usulan 1 bulan: maksimal {int(cases * 0.2):,} (turun 80%)")
+        rest = sum(sig[c].sum() - sig[c].nlargest(5).sum() for c in ["Kasus GPS", "Kunjungan singkat"])
+        st.caption(f"Target: {int(rest):,} kasus, jika kasus pada 5 salesman terbanyak di tiap jenis dihilangkan.")
         audit = sig.assign(Kasus=sig["Kasus GPS"] + sig["Kunjungan singkat"]).nlargest(10, "Kasus")
         chart_bar(audit.sort_values("Kasus"), "Kasus", "Nama Sales", "Salesman yang diaudit dulu", "rec_audit", "#c0392b", 300)
     with r3:
         card("3. Kontrol kredit sebelum order",
              "Tahan order yang melewati limit sampai disetujui, lalu tagih mulai dari kelebihan terbesar.")
         st.metric("Customer lewat limit", f"{len(risky):,}")
-        st.caption(f"Target usulan 3 bulan: maksimal {len(risky) // 2} customer")
+        old = int((risky["Saldo Awal Analisis"] > risky["Limit Analisis"]).sum())
+        st.caption(f"Target: {old} customer. {len(risky) - old} lainnya baru lewat limit karena order periode ini, jadi bisa dicegah.")
         chart_bar(risky.head(10).sort_values("Kelebihan Limit"), "Kelebihan Limit", CN,
                   "Ditagih lebih dulu (Rp)", "rec_credit", "#c0392b", 300)
 
