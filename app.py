@@ -18,7 +18,9 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-DRIVE_FOLDER = Path("/content/drive/MyDrive/Fuboru")
+# Lokasi file Excel di repository GitHub
+BASE_DIR = Path(__file__).parent
+EXCEL_FILE = BASE_DIR / "01_Data_Sales_2026_Dummy.xlsx"
 
 SHEETS = [
     "Master_Cabang",
