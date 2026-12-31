@@ -1,4 +1,3 @@
-
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -378,6 +377,24 @@ plan = data["Sales_Plan"].copy()
 visit = data["Realisasi_Visit"].copy()
 orders = data["Master_Order"].copy()
 detail = data["Detail_Order"].copy()
+
+# Filter berlaku untuk seluruh analisis (kecuali kualitas data)
+st.sidebar.title("FUBORU ANALYTICS")
+selected_branch = st.sidebar.selectbox("Filter Cabang", ["Semua Cabang"] + sorted(branch["Nama Cabang"]))
+pool = salesman if selected_branch == "Semua Cabang" else salesman[salesman["Kode Cabang"].isin(
+    branch.loc[branch["Nama Cabang"] == selected_branch, "Kode Cabang"])]
+names = dict(zip(pool["Kode Sales"], pool["Kode Sales"] + " " + pool["Nama Sales"]))
+picked = st.sidebar.multiselect("Filter Salesman", list(names), format_func=names.get, placeholder="Semua salesman")
+ids = picked or list(names)
+salesman, customer, plan, visit, orders, detail = [
+    t[t["Kode Sales"].isin(ids)].copy() for t in (salesman, customer, plan, visit, orders, detail)]
+
+# Jarak check-in ke lokasi toko (haversine, meter)
+pos = data["Master_Customer"].set_index("Kode Customer")
+lat1, lon1 = [np.radians(visit["Kode Customer"].map(pos[c])) for c in ("Latitude", "Longitude")]
+lat2, lon2 = np.radians(visit["GPS Latitude"]), np.radians(visit["GPS Longitude"])
+visit["Jarak GPS Meter"] = 12742000 * np.arcsin(np.sqrt(
+    np.sin((lat2 - lat1) / 2) ** 2 + np.cos(lat1) * np.cos(lat2) * np.sin((lon2 - lon1) / 2) ** 2))
 
 
 # =========================================================
@@ -837,7 +854,8 @@ else:
 
 credit["Estimasi Saldo Setelah Order"] = (
     credit["Saldo Awal Analisis"].fillna(0) +
-    credit["Nilai Order Analisis"]
+    credit["Nilai Order Analisis"] -
+    credit["Kode Customer"].map(visit.groupby("Kode Customer")["Penagihan"].sum()).fillna(0)
 )
 
 credit["Kelebihan Limit"] = (
@@ -846,7 +864,7 @@ credit["Kelebihan Limit"] = (
 ).clip(lower=0)
 
 credit["Melebihi Limit"] = (
-    credit["Kelebihan Limit"] > 0
+    (credit["Kelebihan Limit"] > 0) & (credit["Limit Analisis"] > 0)
 )
 
 risky = credit[
@@ -940,33 +958,33 @@ def check_relation(source, source_key, target, target_key, label):
 
 
 check_relation(
-    salesman, SCB, branch, CB,
+    data["Master_Salesman"], SCB, data["Master_Cabang"], CB,
     "Salesman → Cabang"
 )
 
 check_relation(
-    visit, VS, salesman, SC,
+    data["Realisasi_Visit"], VS, data["Master_Salesman"], SC,
     "Visit → Salesman"
 )
 
 check_relation(
-    visit, VC, customer, CC,
+    data["Realisasi_Visit"], VC, data["Master_Customer"], CC,
     "Visit → Customer"
 )
 
 check_relation(
-    orders, ORDER_CUSTOMER, customer, CC,
+    data["Master_Order"], ORDER_CUSTOMER, data["Master_Customer"], CC,
     "Order → Customer"
 )
 
 check_relation(
-    orders, ORDER_VISIT, visit, VI,
+    data["Master_Order"], ORDER_VISIT, data["Realisasi_Visit"], VI,
     "Order → Visit"
 )
 
 if DETAIL_ORDER_ID and ORDER_ID:
     check_relation(
-        detail, DETAIL_ORDER_ID, orders, ORDER_ID,
+        data["Detail_Order"], DETAIL_ORDER_ID, data["Master_Order"], ORDER_ID,
         "Detail Order → Master Order"
     )
 
@@ -1043,25 +1061,28 @@ if DETAIL_DISCOUNT:
         detail_work["Diskon Analisis"] > 0
     ].copy()
 
-# Only classify as over-policy when a limit column exists
-DISCOUNT_LIMIT = find_col(detail, [
-    "Batas Diskon",
-    "Maksimal Diskon",
-    "Max Discount",
-    "Limit Diskon"
-])
+DISCOUNT_LIMIT = "Disc Standar"
+disc = detail.merge(orders[["Kode Order", "Kode Customer"]], on="Kode Order")
+disc["Disc Standar"] = disc["Kode Customer"].map(pos["Disc"])
+disc["Kelebihan Diskon (Rp)"] = disc["Qty"] * disc["Harga"] * (disc["Disc"] - disc["Disc Standar"])
+discount_anomaly = disc[disc["Disc"] - disc["Disc Standar"] > 1e-6].sort_values("Kelebihan Diskon (Rp)", ascending=False)
 
-if DISCOUNT_LIMIT and DETAIL_DISCOUNT:
-    detail_work["Batas Diskon Analisis"] = numeric(
-        detail_work[DISCOUNT_LIMIT]
-    )
+# Sinyal masalah per salesman
+sig = salesman.set_index("Kode Sales")[["Nama Sales"]]
+sig["Kepatuhan (%)"] = compliance_sales.set_index(PLAN_SALES)["Visit Compliance"]
+sig["Effective Call (%)"] = effective_sales.set_index(VS)["Effective Call"]
+sig["Kasus GPS"] = gps_anomaly.groupby(VS).size()
+sig["Kunjungan singkat"] = short_visit.groupby(VS).size()
+sig["Kelebihan diskon (Rp)"] = discount_anomaly.groupby("Kode Sales")["Kelebihan Diskon (Rp)"].sum()
+sig = sig.fillna({"Kasus GPS": 0, "Kunjungan singkat": 0, "Kelebihan diskon (Rp)": 0})
+rules = {"Kepatuhan <80%": sig["Kepatuhan (%)"] < 80, "EC <28%": sig["Effective Call (%)"] < 28,
+         "GPS 10+ kasus": sig["Kasus GPS"] >= 10, "Singkat 10+ kasus": sig["Kunjungan singkat"] >= 10,
+         "Diskon lebih Rp1 jt+": sig["Kelebihan diskon (Rp)"] >= 1e6}
+sig["Alasan"] = [", ".join(k for k, m in rules.items() if m[x]) for x in sig.index]
 
-    discount_anomaly = detail_work[
-        detail_work["Diskon Analisis"]
-        > detail_work["Batas Diskon Analisis"]
-    ].copy()
-else:
-    discount_anomaly = pd.DataFrame()
+
+def top_codes(col, n):
+    return ", ".join(sig[sig[col] > 0].nlargest(n, col).index) or "-"
 
 
 # =========================================================
@@ -1081,34 +1102,8 @@ st.caption(
     f"Total data kunjungan: {len(visit_unique):,}"
 )
 
-st.sidebar.title("FUBORU ANALYTICS")
-st.sidebar.caption("Management Dashboard")
 st.sidebar.success("Dataset berhasil dimuat")
-
-# Branch filter
-branch_options = ["Semua Cabang"]
-
-if BRANCH_NAME in visit_unique.columns:
-    branch_options += sorted(
-        visit_unique[BRANCH_NAME]
-        .dropna()
-        .astype(str)
-        .unique()
-        .tolist()
-    )
-
-selected_branch = st.sidebar.selectbox(
-    "Filter Cabang",
-    branch_options
-)
-
 filtered_visit = visit_unique.copy()
-
-if selected_branch != "Semua Cabang":
-    filtered_visit = filtered_visit[
-        filtered_visit[BRANCH_NAME].astype(str)
-        == selected_branch
-    ]
 
 filtered_effective = (
     filtered_visit["Effective"].sum()
@@ -1268,6 +1263,11 @@ with tabs[0]:
 
 with tabs[1]:
 
+    st.markdown("### Ringkasan Tabel")
+    display_table(quality_df)
+    st.markdown("### Data Kosong")
+    display_table(missing_df, height=150)
+    st.caption("Kode Plan kosong = kunjungan di luar rencana. Clock Out kosong = durasi tidak bisa diverifikasi.")
     st.markdown("### Interpretasi Hasil Pemeriksaan")
 
     if not primary_df.empty:
@@ -1385,7 +1385,7 @@ with tabs[2]:
         chart_bar(
             compliance_sales.sort_values(
                 "Visit Compliance"
-            ).tail(20),
+            ).head(20),
             "Visit Compliance",
             SN,
             "Visit Compliance per Salesman (20 terendah)",
@@ -1426,7 +1426,7 @@ with tabs[2]:
         chart_bar(
             effective_sales.sort_values(
                 "Effective Call"
-            ).tail(20),
+            ).head(20),
             "Effective Call",
             SALES_NAME,
             "Effective Call per Salesman (20 terendah)",
@@ -1554,6 +1554,11 @@ with tabs[3]:
             ).head(10)
         )
 
+    st.markdown("### Salesman Prioritas dan Alasannya")
+    flagged = sig[sig["Alasan"] != ""]
+    display_table(flagged.assign(n=flagged["Alasan"].str.count(",")).sort_values("n", ascending=False)
+                  .drop(columns="n").reset_index())
+
     st.markdown("### E. Interpretasi untuk Manajemen")
 
     st.write("""
@@ -1655,7 +1660,7 @@ with tabs[4]:
 
             display_table(
                 gps_anomaly[cols].sort_values(
-                    "GPS Analisis",
+                    GPS_DISTANCE,
                     ascending=False
                 )
             )
@@ -1669,32 +1674,16 @@ with tabs[4]:
             "Pemeriksaan GPS belum dapat disimpulkan."
         )
 
-    st.markdown("### D. Pemeriksaan Diskon")
+    st.markdown("### D. Diskon di Atas Standar Customer")
+    st.write(f"{len(discount_anomaly):,} baris, nilai kelebihan "
+             f"{money(discount_anomaly['Kelebihan Diskon (Rp)'].sum())}.")
+    display_table(discount_anomaly[["Kode Order", "Kode Sales", "Kode Customer", "Nama Barang",
+                                    "Disc", "Disc Standar", "Kelebihan Diskon (Rp)"]])
 
-    if not discount_review.empty:
-        st.write(
-            f"Ditemukan {len(discount_review):,} baris detail "
-            "order dengan diskon positif. Data ini perlu diperiksa "
-            "terhadap kebijakan diskon."
-        )
-
-        display_table(discount_review.head(100))
-
-    else:
-        st.info("Tidak ditemukan diskon positif.")
-
-    if not discount_anomaly.empty:
-        st.error(
-            f"Ditemukan {len(discount_anomaly):,} baris diskon "
-            "yang melebihi batas diskon yang tersedia pada dataset."
-        )
-        display_table(discount_anomaly.head(100))
-    elif not DISCOUNT_LIMIT:
-        st.info(
-            "Batas diskon tidak tersedia pada dataset. "
-            "Karena itu, pelanggaran batas diskon belum bisa "
-            "dipastikan secara kuantitatif."
-        )
+    st.markdown("### E. Salesman dengan Kasus Terbanyak")
+    for col in ["Kasus GPS", "Kunjungan singkat", "Kelebihan diskon (Rp)"]:
+        chart_bar(sig[sig[col] > 0].nlargest(5, col).reset_index().sort_values(col),
+                  col, "Kode Sales", col, "top_" + col)
 
     st.markdown("### Kesimpulan Anomali")
 
@@ -1821,9 +1810,9 @@ with tabs[5]:
 
     st.caption(
         "Catatan: estimasi saldo setelah order dihitung dari "
-        "saldo piutang awal ditambah nilai order selama periode "
-        "dataset. Angka ini bukan saldo piutang aktual akhir "
-        "apabila pembayaran selama periode belum diperhitungkan."
+        "saldo piutang awal + order - penagihan selama periode "
+        "dataset. Angka ini estimasi karena umur faktur "
+        "tidak tersedia."
     )
 
 
@@ -1852,6 +1841,8 @@ with tabs[6]:
     kunjungan, dan meningkatkan konversi kunjungan menjadi order.
     """)
 
+    st.info(f"Prioritas coaching: salesman pada tabel alasan di tab Cabang & Salesman.")
+
     st.markdown("### Rekomendasi 2 — Penguatan Pengawasan Operasional")
 
     st.write("""
@@ -1861,6 +1852,9 @@ with tabs[6]:
     Setiap anomali perlu masuk ke daftar monitoring supervisor
     agar dapat diverifikasi berdasarkan bukti operasional.
     """)
+
+    st.info(f"Audit dulu GPS: {top_codes('Kasus GPS', 5)}. Durasi: {top_codes('Kunjungan singkat', 5)}. "
+            f"Diskon: {top_codes('Kelebihan diskon (Rp)', 3)}.")
 
     st.markdown("### Rekomendasi 3 — Pengendalian Risiko Kredit")
 
@@ -1872,6 +1866,8 @@ with tabs[6]:
     melewati batas kredit dan memprioritaskan penagihan
     kepada customer dengan eksposur tertinggi.
     """)
+
+    st.info(f"Tagih {len(risky)} customer lewat limit, mulai dari nilai terbesar.")
 
     st.divider()
 
