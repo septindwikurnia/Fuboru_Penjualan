@@ -1070,6 +1070,11 @@ rules = {"Kepatuhan <80%": sig["Kepatuhan (%)"] < 80, "EC <28%": sig["Effective 
 sig["Alasan"] = [", ".join(k for k, m in rules.items() if m[x]) for x in sig.index]
 
 
+sig["Customer lewat limit"] = risky.groupby("Kode Sales").size()
+sig["Kelebihan limit (Rp)"] = risky.groupby("Kode Sales")["Kelebihan Limit"].sum()
+sig = sig.fillna({"Customer lewat limit": 0, "Kelebihan limit (Rp)": 0})
+
+
 def top_codes(col, n):
     return ", ".join(sig[sig[col] > 0].nlargest(n, col).index) or "-"
 
@@ -1115,8 +1120,10 @@ kpi[3].metric("Effective call", pct(effective_rate))
 kpi[4].metric("Customer lewat limit", f"{len(risky):,}")
 kpi[5].metric("Kelebihan limit", f"Rp{risky['Kelebihan Limit'].sum() / 1e6:,.0f} jt")
 
-tabs = st.tabs(["Ringkasan", "1. Data Quality", "2. Visit Performance", "3. Cabang & Salesman",
-                "4. Fraud & Anomali", "5. Credit Risk", "6. Rekomendasi"])
+t_sum, t_perf, t_risk, t_act, t_data = st.tabs(
+    ["Ringkasan", "Kinerja Sales", "Risiko & Kontrol", "Rekomendasi", "Kualitas Data"])
+perf_top, perf_detail = t_perf.container(), t_perf.container()
+tabs = [t_sum, t_data, perf_detail, perf_top, t_risk, t_risk, t_act]
 
 with tabs[0]:
     a, b, c = st.columns(3)
@@ -1246,91 +1253,35 @@ with tabs[2]:
 # =========================================================
 
 with tabs[3]:
+    cab_of = salesman.set_index("Kode Sales")["Kode Cabang"].map(branch.set_index("Kode Cabang")["Nama Cabang"])
+    board = sig.groupby(cab_of)[["Kasus GPS", "Kunjungan singkat", "Kelebihan diskon (Rp)",
+                                 "Customer lewat limit", "Kelebihan limit (Rp)"]].sum()
+    board.insert(0, "Effective Call (%)", effective_branch.set_index(BRANCH_NAME)["Effective Call"])
+    board.insert(0, "Kepatuhan (%)", compliance_branch.set_index(BN)["Visit Compliance"])
+    st.markdown("### Kartu skor cabang: kinerja, pelanggaran, dan piutang")
+    display_table(board.round(1).rename_axis("Cabang").sort_values("Kepatuhan (%)").reset_index(), height=240)
 
-    st.subheader("3. Cabang dan Salesman yang Perlu Diperhatikan")
-
-    st.markdown(
-        '<div class="section-note">Prioritas evaluasi ditentukan '
-        'berdasarkan efektivitas kunjungan dan kepatuhan terhadap '
-        'rencana kunjungan.</div>',
-        unsafe_allow_html=True
-    )
-
-    st.markdown("### A. Cabang dengan Effective Call Terendah")
-
-    lowest_branch = effective_branch.sort_values(
-        "Effective Call"
-    ).head(5)
-
-    display_table(lowest_branch)
-
-    if not lowest_branch.empty:
-        worst = lowest_branch.iloc[0]
-
-        st.markdown(
-            f"""
-            <div class="warning-note">
-            <b>Prioritas evaluasi:</b> {worst[BRANCH_NAME]}.
-            Effective Call tercatat sebesar
-            {worst['Effective Call']:.2f}%,
-            berdasarkan {int(worst['Total_Visit']):,} kunjungan.
-            Cabang ini perlu diperiksa dari sisi kualitas kunjungan
-            dan konversi menjadi order.
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-
-    st.markdown("### B. Salesman dengan Effective Call Terendah")
-
-    if not effective_sales.empty:
-        lowest_sales = effective_sales.sort_values(
-            "Effective Call"
-        ).head(10)
-
-        display_table(lowest_sales)
-
-        st.write(
-            "Salesman dengan effective call rendah perlu dievaluasi "
-            "dari sisi kualitas interaksi, pemilihan customer, "
-            "penawaran produk, dan tindak lanjut order."
-        )
-
-    st.markdown("### C. Cabang dengan Visit Compliance Terendah")
-
-    if not compliance_branch.empty:
-        lowest_compliance = compliance_branch.sort_values(
-            "Visit Compliance"
-        ).head(5)
-
-        display_table(lowest_compliance)
-
-    st.markdown("### D. Salesman dengan Visit Compliance Terendah")
-
-    if not compliance_sales.empty:
-        display_table(
-            compliance_sales.sort_values(
-                "Visit Compliance"
-            ).head(10)
-        )
-
-    st.markdown("### Salesman Prioritas dan Alasannya")
-    flagged = sig[sig["Alasan"] != ""]
-    display_table(flagged.assign(n=flagged["Alasan"].str.count(",")).sort_values("n", ascending=False)
-                  .drop(columns="n").reset_index())
-
-    st.markdown("### E. Interpretasi untuk Manajemen")
-
-    st.write("""
-    Cabang dengan Effective Call rendah perlu dievaluasi karena
-    banyak kunjungan belum menghasilkan transaksi.
-
-    Cabang dengan Visit Compliance rendah perlu diperiksa karena
-    rencana kunjungan belum seluruhnya terealisasi.
-
-    Salesman dengan kedua indikator rendah perlu menjadi prioritas
-    coaching dan monitoring oleh supervisor.
-    """)
+    st.markdown("### Profil salesman")
+    order = sig["Alasan"].str.len().sort_values(ascending=False).index
+    who = st.selectbox("Pilih salesman (yang paling banyak sinyal di atas)", order,
+                       format_func=lambda k: sig.at[k, "Nama Sales"])
+    row = sig.loc[who]
+    m = st.columns(6)
+    m[0].metric("Kepatuhan", pct(row["Kepatuhan (%)"]))
+    m[1].metric("Effective call", pct(row["Effective Call (%)"]))
+    m[2].metric("Kasus GPS", int(row["Kasus GPS"]))
+    m[3].metric("Kunjungan singkat", int(row["Kunjungan singkat"]))
+    m[4].metric("Kelebihan diskon", f"Rp{row['Kelebihan diskon (Rp)'] / 1e6:,.1f} jt")
+    m[5].metric("Customer lewat limit", int(row["Customer lewat limit"]))
+    st.caption(f"Sinyal: {row['Alasan'] or 'tidak ada yang melewati ambang'}")
+    a, b = st.columns(2)
+    with a:
+        st.markdown("#### Kunjungan yang perlu dicek")
+        bad = visit_unique[(visit_unique[VS] == who) & ((visit_unique["GPS Analisis"] > 1000) | (visit_unique["Durasi Menit"] < 10))]
+        display_table(bad[[VI, VC, "Durasi Menit", "GPS Analisis", "Effective"]].rename(columns={"GPS Analisis": "Jarak (m)"}).round(0), height=240)
+    with b:
+        st.markdown("#### Customer lewat limit")
+        display_table(risky[risky["Kode Sales"] == who][[CC, CN, "Estimasi Saldo Setelah Order", "Kelebihan Limit"]], height=240)
 
 
 # =========================================================
@@ -1339,7 +1290,7 @@ with tabs[3]:
 
 with tabs[4]:
 
-    st.subheader("4. Indikasi Kecurangan dan Pelanggaran")
+    st.subheader("Indikasi kecurangan dan pelanggaran")
 
     st.markdown(
         '<div class="warning-note">Anomali merupakan indikasi '
@@ -1464,7 +1415,7 @@ with tabs[4]:
 
 with tabs[5]:
 
-    st.subheader("5. Analisis Risiko Kredit Customer")
+    st.subheader("Risiko piutang customer")
 
     st.markdown(
         '<div class="section-note">Analisis membandingkan '
@@ -1583,7 +1534,7 @@ with tabs[5]:
 
 with tabs[6]:
 
-    st.subheader("6. Rekomendasi untuk Manajemen")
+    st.subheader("Rekomendasi untuk manajemen")
 
     st.markdown(
         '<div class="section-note">Rekomendasi disusun berdasarkan '
@@ -1602,7 +1553,7 @@ with tabs[6]:
     kunjungan, dan meningkatkan konversi kunjungan menjadi order.
     """)
 
-    st.info(f"Prioritas coaching: salesman pada tabel alasan di tab Cabang & Salesman.")
+    st.info(f"Prioritas coaching: salesman pada tabel alasan di tab Kinerja Sales.")
 
     st.markdown("### Rekomendasi 2 — Penguatan Pengawasan Operasional")
 
