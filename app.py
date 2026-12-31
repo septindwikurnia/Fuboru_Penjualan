@@ -43,6 +43,19 @@ html, body, [class*="css"] {
     font-family: 'DM Sans', sans-serif;
 }
 
+/* MENGATUR WARNA TULISAN TAB */
+.stTabs button[role="tab"] {
+    color: black !important;
+}
+
+.stTabs button[role="tab"] p,
+.stTabs button[role="tab"] div,
+.stTabs button[role="tab"] span {
+    color: black !important;
+    -webkit-text-fill-color: black !important;
+    opacity: 1 !important;
+}
+
 .stApp {
     background: #f3f6fb;
     color: #172033;
@@ -145,21 +158,6 @@ h1, h2, h3 {
 
 hr {
     border-color: #e4eaf3;
-}
-
-/* Warna tulisan navigasi tab */
-.stTabs button[data-baseweb="tab"] {
-    color: #333333 !important;
-}
-
-.stTabs button[data-baseweb="tab"] p {
-    color: #333333 !important;
-}
-
-/* Tab yang sedang dipilih */
-.stTabs button[data-baseweb="tab"][aria-selected="true"] p {
-    color: #2563EB !important;
-    font-weight: 700 !important;
 }
 </style>
 """, unsafe_allow_html=True)
