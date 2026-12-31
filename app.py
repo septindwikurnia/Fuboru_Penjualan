@@ -1553,133 +1553,49 @@ with tabs[5]:
 # =========================================================
 
 with tabs[6]:
+    def card(title, action):
+        st.markdown(f'<div style="background:#101c36;color:#fff;padding:12px 14px;border-radius:6px;min-height:118px">'
+                    f'<b style="font-size:15px">{title}</b><br><span style="font-size:13px;color:#dbe7ff">{action}</span></div>',
+                    unsafe_allow_html=True)
 
-    st.subheader("Rekomendasi untuk manajemen")
+    st.markdown("### Tiga rekomendasi untuk manajemen")
+    r1, r2, r3 = st.columns(3)
+    with r1:
+        card("1. Coaching sales berbasis data",
+             "Coaching mingguan untuk salesman prioritas, perbaiki rute, dan latih menjawab alasan gagal order.")
+        st.metric("Effective call sekarang", pct(effective_rate))
+        st.caption(f"Target usulan 3 bulan: {pct(effective_rate + 5)}")
+        why = visit_unique[visit_unique["Effective"] == 0]["Keterangan"].value_counts().rename_axis("Alasan").reset_index(name="Kunjungan")
+        chart_bar(why.sort_values("Kunjungan"), "Kunjungan", "Alasan", "Mengapa kunjungan gagal order", "rec_why", height=300)
+    with r2:
+        card("2. Kunci validasi kunjungan dan diskon",
+             "Tandai check-in lebih dari 1 km, wajibkan Clock Out, dan minta persetujuan untuk diskon di atas standar.")
+        cases = len(gps_anomaly) + len(short_visit)
+        st.metric("Kasus GPS + kunjungan singkat", f"{cases:,}")
+        st.caption(f"Target usulan 1 bulan: maksimal {int(cases * 0.2):,} (turun 80%)")
+        audit = sig.assign(Kasus=sig["Kasus GPS"] + sig["Kunjungan singkat"]).nlargest(10, "Kasus")
+        chart_bar(audit.sort_values("Kasus"), "Kasus", "Nama Sales", "Salesman yang diaudit dulu", "rec_audit", "#c0392b", 300)
+    with r3:
+        card("3. Kontrol kredit sebelum order",
+             "Tahan order yang melewati limit sampai disetujui, lalu tagih mulai dari kelebihan terbesar.")
+        st.metric("Customer lewat limit", f"{len(risky):,}")
+        st.caption(f"Target usulan 3 bulan: maksimal {len(risky) // 2} customer")
+        chart_bar(risky.head(10).sort_values("Kelebihan Limit"), "Kelebihan Limit", CN,
+                  "Ditagih lebih dulu (Rp)", "rec_credit", "#c0392b", 300)
 
-    st.markdown(
-        '<div class="section-note">Rekomendasi disusun berdasarkan '
-        'temuan kinerja penjualan, operasional, dan risiko kredit.</div>',
-        unsafe_allow_html=True
-    )
-
-    st.markdown("### Rekomendasi 1 — Evaluasi Produktivitas Sales")
-
-    st.write("""
-    Melakukan evaluasi rutin terhadap cabang dan salesman
-    dengan Visit Compliance dan Effective Call rendah.
-
-    Supervisor dapat menggunakan kedua indikator tersebut
-    untuk menentukan prioritas coaching, memperbaiki rencana
-    kunjungan, dan meningkatkan konversi kunjungan menjadi order.
-    """)
-
-    st.info(f"Prioritas coaching: salesman pada tabel alasan di tab Kinerja Sales.")
-
-    st.markdown("### Rekomendasi 2 — Penguatan Pengawasan Operasional")
-
-    st.write("""
-    Memperkuat validasi aktivitas kunjungan melalui Clock In,
-    Clock Out, durasi kunjungan, dan lokasi GPS.
-
-    Setiap anomali perlu masuk ke daftar monitoring supervisor
-    agar dapat diverifikasi berdasarkan bukti operasional.
-    """)
-
-    st.info(f"Audit dulu GPS: {top_codes('Kasus GPS', 5)}. Durasi: {top_codes('Kunjungan singkat', 5)}. "
-            f"Diskon: {top_codes('Kelebihan diskon (Rp)', 3)}.")
-
-    st.markdown("### Rekomendasi 3 — Pengendalian Risiko Kredit")
-
-    st.write("""
-    Mengintegrasikan informasi kredit limit, saldo piutang,
-    transaksi order, dan pembayaran customer.
-
-    Sistem perlu memberikan peringatan sebelum transaksi
-    melewati batas kredit dan memprioritaskan penagihan
-    kepada customer dengan eksposur tertinggi.
-    """)
-
-    st.info(f"Tagih {len(risky)} customer lewat limit, mulai dari nilai terbesar.")
-
-    st.divider()
-
-    st.markdown("### Strategi Jika Data Mencapai 100 Juta Baris")
-
-    scale_data = pd.DataFrame([
-        {
-            "Tahapan": "Database",
-            "Teknologi": "PostgreSQL / BigQuery",
-            "Pendekatan": "Memindahkan penyimpanan dari Excel ke database."
-        },
-        {
-            "Tahapan": "ETL / ELT",
-            "Teknologi": "Python / Airflow",
-            "Pendekatan": "Mengotomatisasi proses pengambilan dan pembersihan."
-        },
-        {
-            "Tahapan": "Data Processing",
-            "Teknologi": "SQL / Spark",
-            "Pendekatan": "Melakukan transformasi dan agregasi di sisi database."
-        },
-        {
-            "Tahapan": "Optimization",
-            "Teknologi": "Indexing / Partitioning",
-            "Pendekatan": "Mempercepat pencarian dan pengambilan data."
-        },
-        {
-            "Tahapan": "Data Warehouse",
-            "Teknologi": "BigQuery / Data Warehouse",
-            "Pendekatan": "Menyediakan data terstruktur untuk analisis."
-        },
-        {
-            "Tahapan": "Dashboard",
-            "Teknologi": "Power BI / Streamlit",
-            "Pendekatan": "Menampilkan data agregat sesuai kebutuhan manajemen."
-        }
-    ])
-
-    display_table(scale_data)
-
-    st.markdown("### Penjelasan Pendekatan")
-
-    st.write("""
-    Jika volume data mencapai 100 juta baris, saya tidak akan
-    memproses seluruh data melalui Excel atau memuat semua
-    data ke memori aplikasi.
-
-    Data akan disimpan di database atau data warehouse.
-    Proses pembersihan dan agregasi dilakukan menggunakan SQL
-    atau Spark sesuai kebutuhan.
-
-    Indexing dan partitioning digunakan untuk meningkatkan
-    efisiensi pencarian data. Dashboard kemudian mengambil
-    data yang telah difilter atau diagregasi sehingga
-    penggunaan memori lebih efisien dan visualisasi lebih cepat.
-    """)
-
-    st.divider()
-
-    st.markdown("### Ringkasan Prioritas Manajemen")
-
-    priorities = pd.DataFrame([
-        {
-            "Prioritas": "Sales Performance",
-            "Fokus": "Visit Compliance dan Effective Call",
-            "Tindakan": "Evaluasi dan coaching salesman"
-        },
-        {
-            "Prioritas": "Operational Control",
-            "Fokus": "Clock Out, GPS, dan durasi kunjungan",
-            "Tindakan": "Verifikasi anomali operasional"
-        },
-        {
-            "Prioritas": "Credit Risk",
-            "Fokus": "Kelebihan kredit limit",
-            "Tindakan": "Prioritas penagihan dan kontrol order"
-        }
-    ])
-
-    display_table(priorities)
+    st.markdown("### Jika data menjadi 100 juta baris")
+    st.graphviz_chart("""digraph { rankdir=LR; bgcolor="transparent";
+        node [shape=box, style="rounded,filled", fillcolor="#101c36", fontcolor=white, color="#101c36", fontname="Arial", fontsize=11];
+        edge [color="#2563a8"];
+        a [label="Sumber data\naplikasi sales"]; b [label="File mentah\nParquet"];
+        c [label="Muat incremental\nAirflow + tes kualitas"]; d [label="Data warehouse\npartisi tanggal\ncluster cabang, sales"];
+        e [label="Tabel agregat harian\n+ aturan anomali"]; f [label="Dashboard\nbaca ringkasan"];
+        a -> b -> c -> d -> e -> f; }""", use_container_width=True)
+    for col, (title, text) in zip(st.columns(3), [
+            ("Hemat biaya query", "Partisi dan cluster membuat hanya data yang diperlukan yang dibaca."),
+            ("Cepat dibuka", "Dashboard membaca agregat. Detail diambil saat drill-down saja."),
+            ("Kualitas terjaga", "Key, relasi, Clock Out, dan GPS diuji otomatis saat data masuk.")]):
+        col.info(f"**{title}.** {text}")
 
 
 # =========================================================
