@@ -195,6 +195,19 @@ hr {
 """, unsafe_allow_html=True)
 
 
+st.markdown("""<style>
+.block-container {padding: 2.8rem 1.2rem 1rem 1.2rem; max-width: 100%;}
+div[data-testid="stVerticalBlock"] {gap: .55rem;}
+.hero {background: #101c36; padding: 10px 18px; border-radius: 6px; margin: 0;}
+.hero h1 {font-size: 19px;} .hero p {margin: 2px 0 0; font-size: 12px;}
+[data-testid="stMetric"] {padding: 8px 12px; border-radius: 6px; border-top: 3px solid #2563a8;}
+[data-testid="stMetricValue"] {font-size: 22px;}
+div[data-testid="stPlotlyChart"] {padding: 2px; border-radius: 6px;}
+h3 {font-size: 16px !important; padding: .3rem 0 !important;}
+h4 {font-size: 14px !important;}
+</style>""", unsafe_allow_html=True)
+
+
 # =========================================================
 # 3. HELPER FUNCTIONS
 # =========================================================
@@ -274,48 +287,19 @@ def display_table(df, height=380):
         )
 
 
-def chart_bar(
-    df,
-    x,
-    y,
-    title,
-    key,
-    horizontal=True,
-    color=None
-):
+def panel(fig, key, height=300):
+    fig.update_layout(template="plotly_white", height=height, title_font_size=13, font_size=11,
+                      margin=dict(l=8, r=12, t=36, b=8), xaxis_title=None, yaxis_title=None)
+    st.plotly_chart(fig, use_container_width=True, key=key, config={"displayModeBar": False})
+
+
+def chart_bar(df, x, y, title, key, color="#2563a8", height=None):
     if df.empty:
         st.info("Data grafik belum tersedia.")
         return
-
-    fig = px.bar(
-        df,
-        x=x,
-        y=y,
-        orientation="h" if horizontal else "v",
-        title=title,
-        color=color,
-        text=x if horizontal else y,
-        color_continuous_scale="Blues"
-    )
-
-    fig.update_layout(
-        template="plotly_white",
-        height=max(350, len(df) * 35),
-        margin=dict(l=15, r=25, t=65, b=30),
-        showlegend=False
-    )
-
-    if horizontal:
-        fig.update_traces(
-            texttemplate="%{text:.2f}",
-            textposition="outside"
-        )
-
-    st.plotly_chart(
-        fig,
-        use_container_width=True,
-        key=key
-    )
+    fig = px.bar(df, x=x, y=y, orientation="h", title=title, text_auto=".3s")
+    fig.update_traces(marker_color=color)
+    panel(fig, key, height or max(280, len(df) * 22 + 60))
 
 
 # =========================================================
@@ -1123,143 +1107,46 @@ effective_rate = (
 # 16. EXECUTIVE KPI
 # =========================================================
 
-st.subheader("Executive Overview")
+kpi = st.columns(6)
+kpi[0].metric("Penjualan (incl. PPN)", f"Rp{total_sales / 1e9:,.2f} M")
+kpi[1].metric("Total kunjungan", f"{len(filtered_visit):,}")
+kpi[2].metric("Kepatuhan kunjungan", pct(plan["Kode Plan"].isin(visit["Kode Plan"]).mean() * 100))
+kpi[3].metric("Effective call", pct(effective_rate))
+kpi[4].metric("Customer lewat limit", f"{len(risky):,}")
+kpi[5].metric("Kelebihan limit", f"Rp{risky['Kelebihan Limit'].sum() / 1e6:,.0f} jt")
 
-k1, k2, k3, k4 = st.columns(4)
-
-k1.metric(
-    "Total Kunjungan",
-    f"{len(filtered_visit):,}"
-)
-
-k2.metric(
-    "Effective Visit",
-    f"{int(filtered_effective):,}"
-)
-
-k3.metric(
-    "Effective Call",
-    pct(effective_rate)
-)
-
-k4.metric(
-    "Total Penjualan",
-    money(total_sales)
-)
-
-st.divider()
-
-tabs = st.tabs([
-    "Executive Overview",
-    "1. Data Quality",
-    "2. Visit Performance",
-    "3. Cabang & Salesman",
-    "4. Fraud & Anomali",
-    "5. Credit Risk",
-    "6. Rekomendasi"
-])
-
-
-# =========================================================
-# TAB 0 - EXECUTIVE OVERVIEW
-# =========================================================
+tabs = st.tabs(["Ringkasan", "1. Data Quality", "2. Visit Performance", "3. Cabang & Salesman",
+                "4. Fraud & Anomali", "5. Credit Risk", "6. Rekomendasi"])
 
 with tabs[0]:
-
-    st.subheader("Ringkasan Kinerja Operasional")
-
-    c1, c2 = st.columns(2)
-
-    with c1:
-        st.markdown("#### Effective Call per Cabang")
-
-        chart_bar(
-            effective_branch.sort_values(
-                "Effective Call"
-            ),
-            "Effective Call",
-            BRANCH_NAME,
-            "Effective Call per Cabang (%)",
-            "overview_effective_branch"
-        )
-
-    with c2:
-        st.markdown("#### Visit Compliance per Cabang")
-
-        if not compliance_branch.empty:
-            chart_bar(
-                compliance_branch.sort_values(
-                    "Visit Compliance"
-                ),
-                "Visit Compliance",
-                BN,
-                "Visit Compliance per Cabang (%)",
-                "overview_compliance_branch"
-            )
-        else:
-            st.warning(
-                "Visit Compliance belum dapat dihitung. "
-                "Pastikan kode plan tersedia di kedua tabel."
-            )
-
-    st.markdown("### Indikator Risiko")
-
-    r1, r2, r3, r4 = st.columns(4)
-
-    r1.metric(
-        "Clock Out Kosong",
-        f"{missing_clockout:,}"
-    )
-
-    r2.metric(
-        "Kunjungan < 10 Menit",
-        f"{len(short_visit):,}"
-    )
-
-    r3.metric(
-        "GPS > 1 KM",
-        f"{len(gps_anomaly):,}"
-    )
-
-    r4.metric(
-        "Customer Melebihi Limit",
-        f"{len(risky):,}"
-    )
-
-    st.markdown("### Ringkasan Temuan")
-
-    st.markdown(
-        f"""
-        <div class="section-note">
-        <b>Sales Performance</b><br>
-        Terdapat {len(filtered_visit):,} kunjungan dengan
-        effective call sebesar {pct(effective_rate)}.
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
-
-    st.markdown(
-        f"""
-        <div class="warning-note">
-        <b>Operational Monitoring</b><br>
-        Terdapat {missing_clockout:,} kunjungan tanpa Clock Out
-        dan {len(short_visit):,} kunjungan berdurasi di bawah 10 menit.
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
-
-    st.markdown(
-        f"""
-        <div class="warning-note">
-        <b>Credit Risk</b><br>
-        Terdapat {len(risky):,} customer dengan estimasi
-        saldo (awal + order - penagihan) melebihi kredit limit.
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
+    a, b, c = st.columns(3)
+    with a:
+        chart_bar(compliance_branch.sort_values("Visit Compliance", ascending=False), "Visit Compliance", BN,
+                  "Kepatuhan kunjungan per cabang (%)", "ov_kp", height=300)
+    with b:
+        chart_bar(effective_branch.sort_values("Effective Call", ascending=False), "Effective Call", BRANCH_NAME,
+                  "Effective call per cabang (%)", "ov_ec", height=300)
+    with c:
+        weekly = orders_work.groupby(pd.Grouper(key="Tanggal", freq="W"))["Nilai Order Analisis"].sum().reset_index()
+        panel(px.area(weekly, x="Tanggal", y="Nilai Order Analisis", title="Penjualan per minggu"), "ov_trend")
+    a, b, c = st.columns(3)
+    with a:
+        fig = px.scatter(sig.reset_index(), x="Kepatuhan (%)", y="Effective Call (%)", hover_name="Nama Sales",
+                         title="Salesman: kepatuhan (datar) vs EC (tegak)")
+        fig.add_vline(x=80, line_dash="dot")
+        fig.add_hline(y=28, line_dash="dot")
+        panel(fig, "ov_scatter")
+    with b:
+        counts = pd.DataFrame({"Indikasi": ["GPS > 1 km", "Kunjungan < 10 mnt", "Diskon di atas standar", "Tanpa Clock Out"],
+                               "Kasus": [len(gps_anomaly), len(short_visit), len(discount_anomaly), missing_clockout]})
+        chart_bar(counts.sort_values("Kasus"), "Kasus", "Indikasi", "Indikasi pelanggaran", "ov_fraud", "#c0392b", 300)
+    with c:
+        chart_bar(risky.head(8).sort_values("Kelebihan Limit"), "Kelebihan Limit", CN,
+                  "Kelebihan limit terbesar (Rp)", "ov_credit", "#c0392b", 300)
+    st.markdown("#### Salesman prioritas")
+    top = sig[sig["Alasan"] != ""]
+    display_table(top.assign(n=top["Alasan"].str.count(",")).sort_values("n", ascending=False)
+                  .drop(columns="n").reset_index(), height=250)
 
 
 # =========================================================
@@ -1292,18 +1179,7 @@ with tabs[1]:
     if not relationship_df.empty:
         st.markdown("#### Temuan Relasi Antar Tabel")
 
-        for _, row in relationship_df.iterrows():
-            if row["Kode Tidak Ditemukan"] > 0:
-                st.warning(
-                    f"{row['Relasi']}: ditemukan "
-                    f"{row['Kode Tidak Ditemukan']} kode "
-                    "yang tidak memiliki pasangan."
-                )
-            else:
-                st.success(
-                    f"{row['Relasi']}: seluruh kode sumber "
-                    "memiliki pasangan."
-                )
+        display_table(relationship_df, height=250)
 
     st.markdown("#### Kesimpulan")
 
@@ -1344,146 +1220,25 @@ with tabs[1]:
 # =========================================================
 
 with tabs[2]:
-
-    st.subheader("2. Visit Compliance dan Effective Call")
-
-    st.markdown(
-        '<div class="section-note">Visit Compliance mengukur '
-        'realisasi terhadap rencana kunjungan. Effective Call '
-        'mengukur proporsi kunjungan yang menghasilkan order.</div>',
-        unsafe_allow_html=True
-    )
-
-    st.markdown("### A. Visit Compliance per Cabang")
-
-    if not compliance_branch.empty:
-        display_table(
-            compliance_branch.sort_values(
-                "Visit Compliance"
-            )
-        )
-
-        chart_bar(
-            compliance_branch.sort_values(
-                "Visit Compliance"
-            ),
-            "Visit Compliance",
-            BN,
-            "Visit Compliance per Cabang",
-            "visit_compliance_branch"
-        )
-    else:
-        st.warning(
-            "Visit Compliance per cabang belum dapat dihitung "
-            "karena kode plan tidak ditemukan atau tidak cocok."
-        )
-
-    st.markdown("### B. Visit Compliance per Salesman")
-
-    if not compliance_sales.empty:
-        display_table(
-            compliance_sales.sort_values(
-                "Visit Compliance"
-            )
-        )
-
-        chart_bar(
-            compliance_sales.sort_values(
-                "Visit Compliance"
-            ).head(20),
-            "Visit Compliance",
-            SN,
-            "Visit Compliance per Salesman (20 terendah)",
-            "visit_compliance_salesman"
-        )
-    else:
-        st.info("Data Visit Compliance salesman belum tersedia.")
-
-    st.divider()
-
-    st.markdown("### C. Effective Call per Cabang")
-
-    display_table(
-        effective_branch.sort_values(
-            "Effective Call"
-        )
-    )
-
-    chart_bar(
-        effective_branch.sort_values(
-            "Effective Call"
-        ),
-        "Effective Call",
-        BRANCH_NAME,
-        "Effective Call per Cabang",
-        "effective_branch"
-    )
-
-    st.markdown("### D. Effective Call per Salesman")
-
-    if not effective_sales.empty:
-        display_table(
-            effective_sales.sort_values(
-                "Effective Call"
-            )
-        )
-
-        chart_bar(
-            effective_sales.sort_values(
-                "Effective Call"
-            ).head(20),
-            "Effective Call",
-            SALES_NAME,
-            "Effective Call per Salesman (20 terendah)",
-            "effective_salesman"
-        )
-    else:
-        st.info("Data Effective Call salesman belum tersedia.")
-
-    st.divider()
-
-    st.markdown("### E. Durasi Kunjungan")
-
-    duration = filtered_visit[
-        "Durasi Menit"
-    ].dropna()
-
-    d1, d2, d3 = st.columns(3)
-
-    d1.metric(
-        "Rata-rata Durasi",
-        f"{duration.mean():.2f} menit" if len(duration) else "-"
-    )
-
-    d2.metric(
-        "Durasi Minimum",
-        f"{duration.min():.2f} menit" if len(duration) else "-"
-    )
-
-    d3.metric(
-        "Durasi Maksimum",
-        f"{duration.max():.2f} menit" if len(duration) else "-"
-    )
-
-    if len(duration):
-        fig = px.histogram(
-            duration,
-            x=duration,
-            nbins=25,
-            title="Distribusi Durasi Kunjungan",
-            color_discrete_sequence=["#3769cc"]
-        )
-
-        fig.update_layout(
-            template="plotly_white",
-            height=380
-        )
-
-        st.plotly_chart(
-            fig,
-            use_container_width=True,
-            key="visit_duration_distribution"
-        )
+    st.caption("Kepatuhan = rencana yang dikunjungi / total rencana. Effective call = kunjungan menghasilkan order / total kunjungan.")
+    a, b = st.columns(2)
+    with a:
+        st.markdown("### Kepatuhan per cabang")
+        display_table(compliance_branch.sort_values("Visit Compliance"), height=240)
+        st.markdown("### Kepatuhan per salesman")
+        display_table(compliance_sales.sort_values("Visit Compliance"), height=300)
+        chart_bar(compliance_sales.sort_values("Visit Compliance").head(20), "Visit Compliance", SN,
+                  "20 kepatuhan terendah", "visit_compliance_salesman")
+    with b:
+        st.markdown("### Effective call per cabang")
+        display_table(effective_branch.sort_values("Effective Call"), height=240)
+        st.markdown("### Effective call per salesman")
+        display_table(effective_sales.sort_values("Effective Call"), height=300)
+        chart_bar(effective_sales.sort_values("Effective Call").head(20), "Effective Call", SALES_NAME,
+                  "20 effective call terendah", "effective_salesman")
+    duration = filtered_visit["Durasi Menit"].dropna()
+    panel(px.histogram(x=duration, nbins=30, title=f"Durasi kunjungan (rata-rata {duration.mean():.1f} menit)"),
+          "visit_duration_distribution", 260)
 
 
 # =========================================================
