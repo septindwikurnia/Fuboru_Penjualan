@@ -389,6 +389,9 @@ ids = picked or list(names)
 salesman, customer, plan, visit, orders, detail = [
     t[t["Kode Sales"].isin(ids)].copy() for t in (salesman, customer, plan, visit, orders, detail)]
 
+# Nama salesman ada yang kembar, jadi sertakan kodenya
+salesman["Nama Sales"] = salesman["Nama Sales"] + " (" + salesman["Kode Sales"] + ")"
+
 # Jarak check-in ke lokasi toko (haversine, meter)
 pos = data["Master_Customer"].set_index("Kode Customer")
 lat1, lon1 = [np.radians(visit["Kode Customer"].map(pos[c])) for c in ("Latitude", "Longitude")]
@@ -852,10 +855,12 @@ if ORDER_CUSTOMER and CC:
 else:
     credit["Nilai Order Analisis"] = 0
 
+credit["Penagihan"] = credit["Kode Customer"].map(visit.groupby("Kode Customer")["Penagihan"].sum()).fillna(0)
+
 credit["Estimasi Saldo Setelah Order"] = (
     credit["Saldo Awal Analisis"].fillna(0) +
     credit["Nilai Order Analisis"] -
-    credit["Kode Customer"].map(visit.groupby("Kode Customer")["Penagihan"].sum()).fillna(0)
+    credit["Penagihan"]
 )
 
 credit["Kelebihan Limit"] = (
@@ -1250,7 +1255,7 @@ with tabs[0]:
         <div class="warning-note">
         <b>Credit Risk</b><br>
         Terdapat {len(risky):,} customer dengan estimasi
-        saldo setelah order melebihi kredit limit.
+        saldo (awal + order - penagihan) melebihi kredit limit.
         </div>
         """,
         unsafe_allow_html=True
@@ -1708,7 +1713,7 @@ with tabs[5]:
 
     st.markdown(
         '<div class="section-note">Analisis membandingkan '
-        'estimasi saldo piutang setelah penambahan nilai order '
+        'saldo piutang (saldo awal + order - penagihan) '
         'dengan kredit limit customer.</div>',
         unsafe_allow_html=True
     )
@@ -1748,6 +1753,7 @@ with tabs[5]:
                 "Limit Analisis",
                 "Saldo Awal Analisis",
                 "Nilai Order Analisis",
+                "Penagihan",
                 "Estimasi Saldo Setelah Order",
                 "Kelebihan Limit"
             ]
