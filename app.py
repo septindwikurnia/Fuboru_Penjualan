@@ -43,30 +43,33 @@ html, body, [class*="css"] {
     font-family: 'DM Sans', sans-serif;
 }
 
-/* FIX WARNA TEKS TAB STREAMLIT */
-div[data-testid="stTabs"] button[data-baseweb="tab"] {
+/* WARNA TEKS TAB MENJADI HITAM */
+.stTabs [data-baseweb="tab-list"] button,
+.stTabs [data-baseweb="tab-list"] button *,
+.stTabs [data-baseweb="tab-list"] [role="tab"],
+.stTabs [data-baseweb="tab-list"] [role="tab"] * {
     color: #000000 !important;
+    -webkit-text-fill-color: #000000 !important;
+    opacity: 1 !important;
+}
+
+/* Background tab */
+.stTabs [data-baseweb="tab-list"] button {
     background-color: #E8EDF5 !important;
-    opacity: 1 !important;
 }
 
-div[data-testid="stTabs"] button[data-baseweb="tab"] *,
-div[data-testid="stTabs"] button[data-baseweb="tab"] p,
-div[data-testid="stTabs"] button[data-baseweb="tab"] div {
-    color: #000000 !important;
-    -webkit-text-fill-color: #000000 !important;
-    opacity: 1 !important;
-}
-
-/* TAB AKTIF */
-div[data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"] {
+/* Tab yang sedang aktif */
+.stTabs [data-baseweb="tab-list"] button[aria-selected="true"] {
     background-color: #DCE8FF !important;
+    color: #000000 !important;
+    font-weight: 700 !important;
 }
 
-div[data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"] * {
+/* Teks tab aktif */
+.stTabs [data-baseweb="tab-list"] button[aria-selected="true"] * {
     color: #000000 !important;
     -webkit-text-fill-color: #000000 !important;
-    font-weight: 800 !important;
+    font-weight: 700 !important;
 }
 
 .stApp {
