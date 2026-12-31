@@ -1222,78 +1222,71 @@ with tabs[0]:
 
 with tabs[1]:
 
-    st.subheader("1. Pemeriksaan Kualitas Data dan Relasi")
+    st.markdown("### Interpretasi Hasil Pemeriksaan")
 
-    st.markdown(
-        '<div class="section-note">Analisis mencakup kelengkapan, '
-        'duplikasi, validitas primary key, dan integritas relasi '
-        'antar tabel.</div>',
-        unsafe_allow_html=True
-    )
+    if not primary_df.empty:
+        pk_issues = primary_df[
+            primary_df["Status"] == "Perlu pemeriksaan"
+        ]
 
-    total_rows = sum(len(df) for df in data.values())
-    total_missing = sum(
-        int(df.isna().sum().sum())
-        for df in data.values()
-    )
-
-    total_duplicates = sum(
-        int(df.duplicated().sum())
-        for df in data.values()
-    )
-
-    q1, q2, q3, q4 = st.columns(4)
-
-    q1.metric("Jumlah Tabel", len(data))
-    q2.metric("Total Baris", f"{total_rows:,}")
-    q3.metric("Total Sel Kosong", f"{total_missing:,}")
-    q4.metric("Total Baris Duplikat", f"{total_duplicates:,}")
-
-    st.markdown("### Ringkasan Kualitas Data")
-    display_table(quality_df)
-
-    st.markdown("### Pemeriksaan Primary Key")
-    display_table(primary_df)
-
-    st.markdown("### Relasi Antar Tabel")
-    display_table(relationship_df)
-
-    st.markdown("### Kolom dengan Data Kosong")
-    display_table(missing_df)
-
-    st.markdown("### Kesimpulan Data Quality")
+        if not pk_issues.empty:
+            st.warning("Ditemukan masalah pada Primary Key:")
+            st.dataframe(pk_issues, use_container_width=True)
+        else:
+            st.success(
+                "Primary Key pada tabel yang diperiksa "
+                "tidak memiliki duplikasi atau nilai kosong."
+            )
 
     if not relationship_df.empty:
-        relation_issues = int(
-            relationship_df["Kode Tidak Ditemukan"].sum()
-        )
-    else:
-        relation_issues = 0
+        st.markdown("#### Temuan Relasi Antar Tabel")
 
-    if relation_issues > 0:
-        st.warning(
-            f"Ditemukan {relation_issues:,} kode yang tidak "
-            "memiliki pasangan pada tabel master atau tabel terkait. "
-            "Relasi tersebut perlu diverifikasi."
+        for _, row in relationship_df.iterrows():
+            if row["Kode Tidak Ditemukan"] > 0:
+                st.warning(
+                    f"{row['Relasi']}: ditemukan "
+                    f"{row['Kode Tidak Ditemukan']} kode "
+                    "yang tidak memiliki pasangan."
+                )
+            else:
+                st.success(
+                    f"{row['Relasi']}: seluruh kode sumber "
+                    "memiliki pasangan."
+                )
+
+    st.markdown("#### Kesimpulan")
+
+    if not primary_df.empty:
+        total_pk_issue = len(
+            primary_df[primary_df["Status"] == "Perlu pemeriksaan"]
         )
     else:
+        total_pk_issue = 0
+
+    if not relationship_df.empty:
+        total_orphan = relationship_df["Kode Tidak Ditemukan"].sum()
+    else:
+        total_orphan = 0
+
+    if total_pk_issue == 0 and total_orphan == 0:
         st.success(
-            "Tidak ditemukan kode relasi yang tidak memiliki pasangan "
-            "pada relasi yang berhasil diperiksa."
+            "Berdasarkan pemeriksaan, Primary Key pada tabel "
+            "yang diuji tidak menunjukkan masalah dan seluruh "
+            "relasi yang diperiksa memiliki pasangan data."
+        )
+    else:
+        st.warning(
+            f"Ditemukan {total_pk_issue} pemeriksaan Primary Key "
+            f"yang perlu ditindaklanjuti dan {total_orphan} kode "
+            "yang tidak memiliki pasangan pada relasi tabel. "
+            "Data tersebut perlu diverifikasi sebelum digunakan "
+            "untuk analisis lebih lanjut."
         )
 
-    st.write(
-        f"""
-        - Dataset terdiri dari {len(data)} tabel.
-        - Total baris seluruh tabel: {total_rows:,}.
-        - Total sel kosong: {total_missing:,}.
-        - Total baris duplikat berdasarkan seluruh kolom: {total_duplicates:,}.
-        - Jumlah kunjungan unik: {len(visit_unique):,}.
-        - Pemeriksaan primary key dan foreign key membantu memastikan
-          integritas data sebelum analisis kinerja dilakukan.
-        """
+    st.info(
+        "Pemeriksaan ini mencakup kelengkapan, duplikasi, "
+        "keunikan Primary Key, dan integritas relasi antar tabel."
     )
-
 
 # =========================================================
 # TAB 2 - VISIT PERFORMANCE
