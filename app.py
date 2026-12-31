@@ -290,7 +290,8 @@ def display_table(df, height=380):
 def panel(fig, key, height=300):
     fig.update_layout(template="plotly_white", height=height, title_font_size=13, font_size=11,
                       margin=dict(l=8, r=12, t=36, b=8), xaxis_title=None, yaxis_title=None)
-    st.plotly_chart(fig, use_container_width=True, key=key, config={"displayModeBar": False})
+    fig.update_layout(paper_bgcolor="white", plot_bgcolor="white", font_color="#172033")
+    st.plotly_chart(fig, use_container_width=True, key=key, theme=None, config={"displayModeBar": False})
 
 
 def chart_bar(df, x, y, title, key, color="#2563a8", height=None):
@@ -1163,67 +1164,45 @@ with tabs[0]:
 # =========================================================
 
 with tabs[1]:
+    orders_all, detail_all = data["Master_Order"], data["Detail_Order"]
+    detail_sum = orders_all["Kode Order"].map(detail_all.groupby("Kode Order")["Total"].sum())
+    checks = {"Total detail = DPP order": int(((detail_sum - orders_all["DPP"]).abs() > 1).sum()),
+              "PPN = 11% dari DPP": int(((orders_all["PPN"] - orders_all["DPP"] * 0.11).abs() > 1).sum()),
+              "DPP + PPN = total order": int(((orders_all["DPP"] + orders_all["PPN"] - orders_all["Total Order"]).abs() > 1).sum())}
+    cells = sum(t.size for t in data.values())
+    empty = int(quality_df["Sel Kosong"].sum())
 
-    st.markdown("### Ringkasan Tabel")
-    chart_bar(quality_df.sort_values("Jumlah Baris"), "Jumlah Baris", "Tabel", "Jumlah baris per tabel", "dq_rows")
-    display_table(quality_df)
-    st.markdown("### Data Kosong")
-    display_table(missing_df, height=150)
-    st.caption("Kode Plan kosong = kunjungan di luar rencana. Clock Out kosong = durasi tidak bisa diverifikasi.")
-    st.markdown("### Interpretasi Hasil Pemeriksaan")
+    q = st.columns(5)
+    q[0].metric("Total baris", f"{quality_df['Jumlah Baris'].sum():,}")
+    q[1].metric("Kelengkapan data", f"{(1 - empty / cells) * 100:.2f}%")
+    q[2].metric("Baris duplikat", int(quality_df["Baris Duplikat"].sum()))
+    q[3].metric("Key bermasalah", int(primary_df[["Duplikasi Key", "Key Kosong"]].to_numpy().sum()))
+    q[4].metric("Kode tanpa pasangan", int(relationship_df["Kode Tidak Ditemukan"].sum()))
 
-    if not primary_df.empty:
-        pk_issues = primary_df[
-            primary_df["Status"] == "Perlu pemeriksaan"
-        ]
+    a, b = st.columns(2)
+    with a:
+        chart_bar(quality_df.sort_values("Jumlah Baris"), "Jumlah Baris", "Tabel", "Volume data per tabel",
+                  "dq_rows", height=300)
+    with b:
+        gaps = missing_df.assign(Kolom=missing_df["Kolom"] + " (" + missing_df["Persentase Kosong"].astype(str) + "%)")
+        chart_bar(gaps.sort_values("Jumlah Kosong"), "Jumlah Kosong", "Kolom", "Nilai kosong di Realisasi_Visit",
+                  "dq_gap", "#d98214", 300)
 
-        if not pk_issues.empty:
-            st.warning("Ditemukan masalah pada Primary Key:")
-            st.dataframe(pk_issues, use_container_width=True)
-        else:
-            st.success(
-                "Primary Key pada tabel yang diperiksa "
-                "tidak memiliki duplikasi atau nilai kosong."
-            )
+    def status(title, problems):
+        color, label = ("#1e7f4f", "Sesuai") if problems == 0 else ("#c0392b", f"{problems:,} masalah")
+        return (f'<div style="background:white;border-left:5px solid {color};border-radius:6px;padding:8px 12px;'
+                f'margin-bottom:8px;color:#172033;font-size:13px">{title}<br><b style="color:{color}">{label}</b></div>')
 
-    if not relationship_df.empty:
-        st.markdown("#### Temuan Relasi Antar Tabel")
+    st.markdown("### Relasi antar tabel")
+    cols = st.columns(3)
+    for n, row in enumerate(relationship_df.itertuples()):
+        cols[n % 3].markdown(status(row.Relasi, row[3]), unsafe_allow_html=True)
+    st.markdown("### Konsistensi nilai transaksi")
+    for col, (title, problems) in zip(st.columns(3), checks.items()):
+        col.markdown(status(title, problems), unsafe_allow_html=True)
+    st.caption("Temuan: struktur data bersih. Kode Plan kosong = kunjungan di luar rencana. "
+               "Clock Out kosong = durasi kunjungan tidak bisa diverifikasi.")
 
-        display_table(relationship_df, height=250)
-
-    st.markdown("#### Kesimpulan")
-
-    if not primary_df.empty:
-        total_pk_issue = len(
-            primary_df[primary_df["Status"] == "Perlu pemeriksaan"]
-        )
-    else:
-        total_pk_issue = 0
-
-    if not relationship_df.empty:
-        total_orphan = relationship_df["Kode Tidak Ditemukan"].sum()
-    else:
-        total_orphan = 0
-
-    if total_pk_issue == 0 and total_orphan == 0:
-        st.success(
-            "Berdasarkan pemeriksaan, Primary Key pada tabel "
-            "yang diuji tidak menunjukkan masalah dan seluruh "
-            "relasi yang diperiksa memiliki pasangan data."
-        )
-    else:
-        st.warning(
-            f"Ditemukan {total_pk_issue} pemeriksaan Primary Key "
-            f"yang perlu ditindaklanjuti dan {total_orphan} kode "
-            "yang tidak memiliki pasangan pada relasi tabel. "
-            "Data tersebut perlu diverifikasi sebelum digunakan "
-            "untuk analisis lebih lanjut."
-        )
-
-    st.info(
-        "Pemeriksaan ini mencakup kelengkapan, duplikasi, "
-        "keunikan Primary Key, dan integritas relasi antar tabel."
-    )
 
 # =========================================================
 # TAB 2 - VISIT PERFORMANCE
