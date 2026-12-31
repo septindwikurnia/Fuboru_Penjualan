@@ -233,19 +233,23 @@ def safe_merge(left, right, left_key, right_key=None):
         suffixes=("", "_master")
     )
 
+# =========================================================
+# 3. LOKASI FILE EXCEL DI GITHUB REPOSITORY
+# =========================================================
+
+BASE_DIR = Path(__file__).parent
+
+EXCEL_FILE = BASE_DIR / "01_Data_Sales_2026_Dummy.xlsx"
+
 
 def get_excel_files():
-    if not DRIVE_FOLDER.exists():
-        return []
-
-    files = list(DRIVE_FOLDER.glob("*.xlsx"))
-    files += list(DRIVE_FOLDER.glob("*.xls"))
-
-    return files
+    if EXCEL_FILE.exists():
+        return [EXCEL_FILE]
+    return []
 
 
 # =========================================================
-# 4. MEMBACA EXCEL DARI GOOGLE DRIVE
+# 4. MEMBACA EXCEL DARI GITHUB REPOSITORY
 # =========================================================
 
 @st.cache_data(show_spinner="Membaca data Excel...")
@@ -264,41 +268,47 @@ def load_excel(file_path, modified_time):
 
 files = get_excel_files()
 
-if not DRIVE_FOLDER.exists():
-    st.error(
-        "Folder Google Drive tidak ditemukan. "
-        "Pastikan Drive sudah di-mount dan folder Fuboru tersedia."
-    )
-    st.stop()
-
 if not files:
     st.error(
-        "Tidak ditemukan file Excel di folder "
-        "/content/drive/MyDrive/Fuboru"
+        "File Excel tidak ditemukan di repository GitHub. "
+        "Pastikan 01_Data_Sales_2026_Dummy.xlsx "
+        "berada satu folder dengan app.py."
     )
     st.stop()
 
-selected_file = st.sidebar.selectbox(
-    "Pilih file data",
-    files,
-    format_func=lambda x: x.name
+
+selected_file = files[0]
+
+st.sidebar.success(
+    f"Dataset: {selected_file.name}"
 )
+
 
 try:
     data = load_excel(
         str(selected_file),
         os.path.getmtime(selected_file)
     )
+
 except Exception as e:
     st.error(f"Gagal membaca Excel: {e}")
     st.stop()
 
-missing_sheets = [s for s in SHEETS if s not in data]
+
+# =========================================================
+# 5. VALIDASI SHEET
+# =========================================================
+
+missing_sheets = [
+    s for s in SHEETS
+    if s not in data
+]
 
 if missing_sheets:
     st.error(f"Sheet tidak ditemukan: {missing_sheets}")
     st.write("Sheet yang tersedia:", list(data.keys()))
     st.stop()
+
 
 # =========================================================
 # 5. AMBIL TABEL
