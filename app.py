@@ -43,17 +43,30 @@ html, body, [class*="css"] {
     font-family: 'DM Sans', sans-serif;
 }
 
-/* MENGATUR WARNA TULISAN TAB */
-.stTabs button[role="tab"] {
-    color: black !important;
+/* FIX WARNA TEKS TAB STREAMLIT */
+div[data-testid="stTabs"] button[data-baseweb="tab"] {
+    color: #000000 !important;
+    background-color: #E8EDF5 !important;
+    opacity: 1 !important;
 }
 
-.stTabs button[role="tab"] p,
-.stTabs button[role="tab"] div,
-.stTabs button[role="tab"] span {
-    color: black !important;
-    -webkit-text-fill-color: black !important;
+div[data-testid="stTabs"] button[data-baseweb="tab"] *,
+div[data-testid="stTabs"] button[data-baseweb="tab"] p,
+div[data-testid="stTabs"] button[data-baseweb="tab"] div {
+    color: #000000 !important;
+    -webkit-text-fill-color: #000000 !important;
     opacity: 1 !important;
+}
+
+/* TAB AKTIF */
+div[data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"] {
+    background-color: #DCE8FF !important;
+}
+
+div[data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"] * {
+    color: #000000 !important;
+    -webkit-text-fill-color: #000000 !important;
+    font-weight: 800 !important;
 }
 
 .stApp {
