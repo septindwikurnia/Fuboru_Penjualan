@@ -42,43 +42,51 @@ st.markdown("""
 html, body, [class*="css"] {
     font-family: 'DM Sans', sans-serif;
 }
-/* =========================================
-   FIX WARNA TEKS NAVIGASI TAB STREAMLIT
-========================================= */
+/* =====================================
+   TAB MINIMALIS - TANPA BACKGROUND
+===================================== */
 
-/* Semua tombol tab */
+/* Semua tab */
 div[data-testid="stTabs"] [role="tab"] {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
     color: #000000 !important;
     opacity: 1 !important;
-    filter: none !important;
-    background-color: #E8EDF5 !important;
+    padding: 10px 12px !important;
 }
 
-/* Semua elemen teks di dalam tombol tab */
+/* Semua teks tab */
 div[data-testid="stTabs"] [role="tab"] *,
 div[data-testid="stTabs"] [role="tab"] p,
-div[data-testid="stTabs"] [role="tab"] span,
-div[data-testid="stTabs"] [role="tab"] div {
+div[data-testid="stTabs"] [role="tab"] span {
     color: #000000 !important;
     -webkit-text-fill-color: #000000 !important;
     opacity: 1 !important;
-    filter: none !important;
 }
 
 /* Tab aktif */
 div[data-testid="stTabs"] [role="tab"][aria-selected="true"] {
+    background: transparent !important;
     color: #000000 !important;
-    background-color: #DCE8FF !important;
     font-weight: 700 !important;
 }
 
 /* Teks tab aktif */
-div[data-testid="stTabs"] [role="tab"][aria-selected="true"] *,
-div[data-testid="stTabs"] [role="tab"][aria-selected="true"] p {
+div[data-testid="stTabs"] [role="tab"][aria-selected="true"] * {
     color: #000000 !important;
     -webkit-text-fill-color: #000000 !important;
     font-weight: 700 !important;
-    opacity: 1 !important;
+}
+
+/* Hilangkan background saat hover */
+div[data-testid="stTabs"] [role="tab"]:hover {
+    background: transparent !important;
+}
+
+/* Garis indikator tab aktif */
+div[data-testid="stTabs"] [data-baseweb="tab-highlight"] {
+    background-color: #D94B5B !important;
 }
 
 .stApp {
