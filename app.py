@@ -279,7 +279,7 @@ def display_table(df, height=380):
     if df is None or df.empty:
         st.info("Belum ada data untuk ditampilkan.")
     else:
-        st.dataframe(
+        st.expander(f"Lihat data detail ({len(df):,} baris)").dataframe(
             df,
             use_container_width=True,
             hide_index=True,
@@ -1152,6 +1152,8 @@ with tabs[0]:
                   "Kelebihan limit terbesar (Rp)", "ov_credit", "#c0392b", 300)
     st.markdown("#### Salesman prioritas")
     top = sig[sig["Alasan"] != ""]
+    many = top.assign(Sinyal=top["Alasan"].str.count(",") + 1).nlargest(12, "Sinyal")
+    chart_bar(many.sort_values("Sinyal"), "Sinyal", "Nama Sales", "Jumlah sinyal masalah per salesman", "ov_sig", "#c0392b")
     display_table(top.assign(n=top["Alasan"].str.count(",")).sort_values("n", ascending=False)
                   .drop(columns="n").reset_index(), height=250)
 
@@ -1163,6 +1165,7 @@ with tabs[0]:
 with tabs[1]:
 
     st.markdown("### Ringkasan Tabel")
+    chart_bar(quality_df.sort_values("Jumlah Baris"), "Jumlah Baris", "Tabel", "Jumlah baris per tabel", "dq_rows")
     display_table(quality_df)
     st.markdown("### Data Kosong")
     display_table(missing_df, height=150)
@@ -1231,6 +1234,7 @@ with tabs[2]:
     a, b = st.columns(2)
     with a:
         st.markdown("### Kepatuhan per cabang")
+        chart_bar(compliance_branch.sort_values("Visit Compliance"), "Visit Compliance", BN, "Kepatuhan (%)", "p_kp")
         display_table(compliance_branch.sort_values("Visit Compliance"), height=240)
         st.markdown("### Kepatuhan per salesman")
         display_table(compliance_sales.sort_values("Visit Compliance"), height=300)
@@ -1238,6 +1242,7 @@ with tabs[2]:
                   "20 kepatuhan terendah", "visit_compliance_salesman")
     with b:
         st.markdown("### Effective call per cabang")
+        chart_bar(effective_branch.sort_values("Effective Call"), "Effective Call", BRANCH_NAME, "Effective call (%)", "p_ec")
         display_table(effective_branch.sort_values("Effective Call"), height=240)
         st.markdown("### Effective call per salesman")
         display_table(effective_sales.sort_values("Effective Call"), height=300)
@@ -1259,6 +1264,14 @@ with tabs[3]:
     board.insert(0, "Effective Call (%)", effective_branch.set_index(BRANCH_NAME)["Effective Call"])
     board.insert(0, "Kepatuhan (%)", compliance_branch.set_index(BN)["Visit Compliance"])
     st.markdown("### Kartu skor cabang: kinerja, pelanggaran, dan piutang")
+    scale = (board - board.min()) / (board.max() - board.min()).replace(0, 1)
+    scale[["Kepatuhan (%)", "Effective Call (%)"]] = 1 - scale[["Kepatuhan (%)", "Effective Call (%)"]]
+    heat = px.imshow(scale, color_continuous_scale="Reds", aspect="auto")
+    heat.update_traces(text=board.map(lambda v: f"{v / 1e6:,.1f} jt" if v >= 1e6 else f"{v:,.1f}".removesuffix(".0")).values,
+                       texttemplate="%{text}", hovertemplate="%{y} | %{x}: %{text}<extra></extra>")
+    heat.update_layout(coloraxis_showscale=False)
+    panel(heat, "heat", 380)
+    st.caption("Makin merah, makin perlu diperhatikan dibanding cabang lain.")
     display_table(board.round(1).rename_axis("Cabang").sort_values("Kepatuhan (%)").reset_index(), height=240)
 
     st.markdown("### Profil salesman")
@@ -1278,9 +1291,16 @@ with tabs[3]:
     with a:
         st.markdown("#### Kunjungan yang perlu dicek")
         bad = visit_unique[(visit_unique[VS] == who) & ((visit_unique["GPS Analisis"] > 1000) | (visit_unique["Durasi Menit"] < 10))]
+        if len(bad):
+            panel(px.scatter(bad, x="Durasi Menit", y="GPS Analisis", hover_name=VI,
+                             title="Durasi (menit, datar) vs jarak dari toko (m, tegak)"), "prof_visit", 280)
         display_table(bad[[VI, VC, "Durasi Menit", "GPS Analisis", "Effective"]].rename(columns={"GPS Analisis": "Jarak (m)"}).round(0), height=240)
     with b:
         st.markdown("#### Customer lewat limit")
+        mine = risky[risky["Kode Sales"] == who]
+        if len(mine):
+            chart_bar(mine.sort_values("Kelebihan Limit"), "Kelebihan Limit", CN, "Kelebihan limit (Rp)",
+                      "prof_credit", "#c0392b", 280)
         display_table(risky[risky["Kode Sales"] == who][[CC, CN, "Estimasi Saldo Setelah Order", "Kelebihan Limit"]], height=240)
 
 
